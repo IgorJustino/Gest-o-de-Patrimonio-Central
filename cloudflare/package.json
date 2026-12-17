@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "esbuild src/app/main.ts --bundle --format=esm --target=es2022 --outfile=public/app.js --sourcemap",
+    "build": "esbuild src/app/main.ts src/app/leitura-worker.ts --bundle --format=esm --target=es2022 --outdir=public --sourcemap",
     "dev": "npm run build && wrangler dev",
     "deploy": "npm run build && wrangler deploy",
     "test": "vitest run",

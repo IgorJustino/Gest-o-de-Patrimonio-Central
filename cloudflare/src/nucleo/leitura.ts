@@ -228,6 +228,22 @@ function mapearColunas(
   return mapa;
 }
 
+/**
+ * Título de coluna limpo. Exportações do Tainacan (acervo.itamaraty.gov.br) trazem metadados
+ * no título, ex.: "Título|core_title|display_yes" -> "Título".
+ */
+export function tituloColuna(valor: unknown): string {
+  const texto = limpar(valor);
+  const partes = texto.split("|");
+  if (partes.length < 2) {
+    return texto;
+  }
+  const sufixos = partes.slice(1);
+  const ehTainacan =
+    sufixos.every((p) => /^[a-z_]+$/.test(p)) && sufixos.some((p) => p.startsWith("display_"));
+  return ehTainacan && partes[0]!.trim() ? partes[0]!.trim() : texto;
+}
+
 function nomesColunas(celulas: string[]): string[] {
   const bases = celulas.map((celula, idx) => limpar(celula) || `Coluna ${idx + 1}`);
   const reservados = new Set(bases);
@@ -266,7 +282,7 @@ function acharCabecalho(linhas: LinhaBruta[], fonte: Fonte): number {
   const limite = Math.min(LINHAS_PROCURA_CABECALHO, linhas.length);
 
   for (let i = 0; i < limite; i++) {
-    const nomes = linhas[i]!.celulas.map(limpar).filter(Boolean);
+    const nomes = linhas[i]!.celulas.map(tituloColuna).filter(Boolean);
     const mapa = mapearColunas(nomes, fonte);
     const total = Object.keys(mapa).length;
     if (mapa.patrimonio !== undefined && total > melhorTotal) {
@@ -314,7 +330,7 @@ function processarLinhas(
     }
   }
   const cabecalhoNormalizado = Array.from({ length: largura }, (_, i) =>
-    limpar(cabecalhoBruto[i] ?? ""),
+    tituloColuna(cabecalhoBruto[i] ?? ""),
   );
   const todasColunas = nomesColunas(cabecalhoNormalizado);
 

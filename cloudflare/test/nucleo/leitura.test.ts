@@ -358,3 +358,19 @@ describe("datas que chegam como número (formato de data não reconhecido pela b
     expect(a!.patrimonio).toBe("13");
   });
 });
+
+describe("CSV exportado do Tainacan (acervo.itamaraty.gov.br)", () => {
+  it("limpa os metadados do título das colunas e mapeia pelos nomes", async () => {
+    const csv =
+      'special_item_id,Título|core_title|display_yes,Condição|text|display_no,"Forma de Aquisição|selectbox|required|display_no",A|B\n' +
+      '212204,"Yutaka Toyota - O ritmo do espaço",Boa,,x\n';
+    const fonte: Fonte = {
+      id: "biblioteca", nome: "Biblioteca", abas: [], linhaCabecalho: null,
+      colunas: { patrimonio: ["special_item_id"], descricao: ["Título"], situacao: ["Condição"] },
+    };
+    const r = await lerArquivo("acervo.csv", new TextEncoder().encode(csv), fonte, leitorNode);
+    expect(r.colunas).toEqual(["special_item_id", "Título", "Condição", "Forma de Aquisição", "A|B"]);
+    expect(r.itens[0]!.campos.descricao).toBe("Yutaka Toyota - O ritmo do espaço");
+    expect(r.itens[0]!.campos.situacao).toBe("Boa");
+  });
+});

@@ -8,6 +8,7 @@ import {
   envolverTabela,
   formatarData,
   limparElemento,
+  tornarLinhaClicavel,
 } from "../dom.js";
 import { exportarXlsx } from "../exportacao-navegador.js";
 import { linkAlteracoes, linkPatrimonio } from "../rotas.js";
@@ -177,31 +178,35 @@ export async function renderizarAlteracoes(
             celDiff.appendChild(document.createTextNode(" → "));
             celDiff.appendChild(el("ins", { texto: r.depois ?? "" }));
           }
+          const href = linkPatrimonio(r.busca);
           tbody.appendChild(
-            el(
-              "tr",
-              {},
-              el("td", { classe: "cel-data", texto: formatarData(r.concluidaEm ?? r.criadaEm) }),
+            tornarLinhaClicavel(
               el(
-                "td",
+                "tr",
                 {},
-                el("span", {
-                  classe: "etiqueta-fonte",
-                  texto: ctx.nomesFontes.get(r.fonte) ?? r.fonte,
-                }),
+                el("td", { classe: "cel-data", texto: formatarData(r.concluidaEm ?? r.criadaEm) }),
+                el(
+                  "td",
+                  {},
+                  el("span", {
+                    classe: "etiqueta-fonte",
+                    texto: ctx.nomesFontes.get(r.fonte) ?? r.fonte,
+                  }),
+                ),
+                el(
+                  "td",
+                  {},
+                  el("a", {
+                    classe: "mono",
+                    texto: r.chave,
+                    attrs: { href },
+                  }),
+                ),
+                el("td", {}, el("span", { classe: `etiqueta ${r.tipo}`, texto: r.tipo })),
+                el("td", { texto: r.campo ?? "" }),
+                celDiff,
               ),
-              el(
-                "td",
-                {},
-                el("a", {
-                  classe: "mono",
-                  texto: r.chave,
-                  attrs: { href: linkPatrimonio(r.busca) },
-                }),
-              ),
-              el("td", {}, el("span", { classe: `etiqueta ${r.tipo}`, texto: r.tipo })),
-              el("td", { texto: r.campo ?? "" }),
-              celDiff,
+              href,
             ),
           );
         }

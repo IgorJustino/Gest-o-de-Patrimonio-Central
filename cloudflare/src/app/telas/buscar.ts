@@ -9,6 +9,7 @@ import {
   formatarData,
   formatarNumero,
   limparElemento,
+  tornarLinhaClicavel,
 } from "../dom.js";
 import { exportarXlsx } from "../exportacao-navegador.js";
 import { linkPatrimonio } from "../rotas.js";
@@ -209,28 +210,32 @@ export function renderizarBuscar(
       );
     } else {
       for (const { fonte, item } of resultado.itens) {
+        const href = linkPatrimonio(item.busca);
         const link = el("a", {
           classe: "mono",
           texto: item.patrimonio,
-          attrs: { href: linkPatrimonio(item.busca) },
+          attrs: { href },
         });
         tbody.appendChild(
-          el(
-            "tr",
-            {},
-            el("td", {}, link),
+          tornarLinhaClicavel(
             el(
-              "td",
+              "tr",
               {},
-              el("span", {
-                classe: "etiqueta-fonte",
-                texto: ctx.nomesFontes.get(fonte) ?? fonte,
-              }),
+              el("td", {}, link),
+              el(
+                "td",
+                {},
+                el("span", {
+                  classe: "etiqueta-fonte",
+                  texto: ctx.nomesFontes.get(fonte) ?? fonte,
+                }),
+              ),
+              el("td", { classe: "cel-desc", texto: item.campos.descricao ?? "" }),
+              el("td", { texto: item.campos.localizacao ?? "" }),
+              el("td", { texto: item.campos.unidade ?? "" }),
+              el("td", {}, item.campos.situacao ? etiquetaSituacao(item.campos.situacao) : ""),
             ),
-            el("td", { classe: "cel-desc", texto: item.campos.descricao ?? "" }),
-            el("td", { texto: item.campos.localizacao ?? "" }),
-            el("td", { texto: item.campos.unidade ?? "" }),
-            el("td", {}, item.campos.situacao ? etiquetaSituacao(item.campos.situacao) : ""),
+            href,
           ),
         );
       }

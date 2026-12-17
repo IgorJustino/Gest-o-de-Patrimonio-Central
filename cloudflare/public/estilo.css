@@ -932,6 +932,15 @@ tbody tr:hover > th[scope="row"] {
   background: var(--superficie-hover);
 }
 
+tbody tr.linha-clicavel {
+  cursor: pointer;
+}
+
+tbody tr.linha-clicavel:hover > td:first-child a,
+tbody tr.linha-clicavel:hover > th[scope="row"] a {
+  text-decoration: underline;
+}
+
 tbody th[scope="row"],
 th.coluna-chave {
   background: var(--superficie-suave);

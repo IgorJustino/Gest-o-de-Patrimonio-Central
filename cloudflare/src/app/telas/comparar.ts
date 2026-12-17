@@ -14,6 +14,7 @@ import {
   etiquetaSituacao,
   formatarNumero,
   limparElemento,
+  tornarLinhaClicavel,
 } from "../dom.js";
 import { analisarHash, linkComparar, linkPatrimonio, type Rota } from "../rotas.js";
 import type { ContextoApp } from "./comum.js";
@@ -860,19 +861,23 @@ export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): vo
             celItem.appendChild(el("span", { classe: "suave", texto: "—" }));
           }
 
-          const tr = el(
-            "tr",
-            {},
+          const href = linkPatrimonio(lin.busca);
+          const tr = tornarLinhaClicavel(
             el(
-              "th",
-              { attrs: { scope: "row" } },
-              el("a", {
-                classe: "mono",
-                texto: lin.patrimonio,
-                attrs: { href: linkPatrimonio(lin.busca) },
-              }),
+              "tr",
+              {},
+              el(
+                "th",
+                { attrs: { scope: "row" } },
+                el("a", {
+                  classe: "mono",
+                  texto: lin.patrimonio,
+                  attrs: { href },
+                }),
+              ),
+              celItem,
             ),
-            celItem,
+            href,
           );
           for (const c of camposAtuais) {
             tr.appendChild(renderizarCelulaCampo(c, lin.celulas[c], siglaA, siglaB));

@@ -67,6 +67,26 @@ export function envolverTabela(tabela: HTMLTableElement): HTMLElement {
   return el("div", { classe: "tabela-env" }, tabela);
 }
 
+export function tornarLinhaClicavel(tr: HTMLTableRowElement, href: string): HTMLTableRowElement {
+  tr.classList.add("linha-clicavel");
+  tr.addEventListener("click", (e) => {
+    const alvo = e.target as HTMLElement | null;
+    if (alvo?.closest("a, button, input, select, textarea, label")) {
+      return;
+    }
+    const selecao = window.getSelection()?.toString();
+    if (selecao && selecao.length > 0) {
+      return;
+    }
+    if (e.ctrlKey || e.metaKey) {
+      window.open(href, "_blank", "noopener");
+      return;
+    }
+    window.location.hash = href;
+  });
+  return tr;
+}
+
 export function etiquetaSituacao(valor: string): HTMLElement {
   const texto = valor.trim();
   if (!texto) {

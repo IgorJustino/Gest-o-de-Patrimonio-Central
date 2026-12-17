@@ -2,6 +2,18 @@
 
 Ferramenta local para coleta periódica de planilhas Excel e CSV de patrimônio, centralização em banco SQLite, registro de alterações entre coletas e consulta e comparação via interface web local.
 
+## Versão hospedada (Cloudflare)
+
+Para uso sem instalar nada no computador do trabalho, a pasta [`cloudflare/`](cloudflare/) contém uma versão web hospedada no plano gratuito da Cloudflare: https://central-patrimonio.central-patrimonio.workers.dev
+
+- **Como usar**: baixar a planilha do SharePoint, abrir o site, entrar com a senha de acesso e enviar o arquivo em "Enviar planilha". A planilha é lida no próprio navegador; a prévia mostra itens, incluídos, retirados e alterados antes de publicar.
+- **Arquitetura**: um Worker (TypeScript) serve a página e a API; o D1 guarda configuração, coletas e histórico de alterações; o R2 guarda um retrato compactado de cada coleta. Busca e comparação rodam no navegador. Detalhes em [`cloudflare/ESPECIFICACAO.md`](cloudflare/ESPECIFICACAO.md).
+- **Segredos** (definidos com `npx wrangler secret put`, nunca no repositório): `SENHA` (senha de acesso ao site) e `SEGREDO_SESSAO` (assinatura dos cookies de sessão).
+- **Desenvolvimento** (em `cloudflare/`): `npm ci`, `npm test`, `npm run typecheck`, `npm run dev` (com um `.dev.vars` local contendo `SENHA` e `SEGREDO_SESSAO`), `npm run deploy`. Novas migrações do banco: `npx wrangler d1 migrations apply central-patrimonio --remote`.
+- **Limitações**: `.xls` (Excel antigo) não é suportado; publicações com mais de 30 mil alterações pedem confirmação por consumirem boa parte do limite diário de gravações do plano gratuito.
+
+A versão Python abaixo continua disponível para uso local.
+
 ## Finalidade
 
 Consolidar em um único banco local dados patrimoniais distribuídos em planilhas de formatos e cabeçalhos distintos (por exemplo, uma planilha geral da CPAT de grande porte, lida apenas para consulta, e planilhas de controle do próprio setor), permitindo busca rápida, comparação entre fontes e rastreamento de mudanças ao longo do tempo.

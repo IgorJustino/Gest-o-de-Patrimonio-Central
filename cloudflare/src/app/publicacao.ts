@@ -11,7 +11,25 @@ import {
 } from "./api.js";
 
 export const TAMANHO_LOTE_ALTERACOES = 500;
+export const MAX_CAMPO_ALTERACAO = 120;
+export const MAX_VALOR_ALTERACAO = 4000;
 export const MENSAGEM_CONFLITO_409 = "Outra publicação ocorreu; reenvie o arquivo";
+
+export function truncarComReticencias(texto: string | null, limite: number): string | null {
+  if (texto === null || texto.length <= limite) {
+    return texto;
+  }
+  return `${texto.slice(0, limite - 1)}…`;
+}
+
+export function truncarAlteracao(alt: Alteracao): Alteracao {
+  return {
+    ...alt,
+    campo: truncarComReticencias(alt.campo, MAX_CAMPO_ALTERACAO),
+    antes: truncarComReticencias(alt.antes, MAX_VALOR_ALTERACAO),
+    depois: truncarComReticencias(alt.depois, MAX_VALOR_ALTERACAO),
+  };
+}
 
 export interface ParametrosRetrato {
   fonte: string;
@@ -121,7 +139,10 @@ export async function publicarColeta(
     aoProgresso("Enviando retrato…");
     await enviarRetratoBytes(id, bytesGzip, fetchFn);
 
-    const lotes = fatiarAlteracoes(params.diferenca.alteracoes, TAMANHO_LOTE_ALTERACOES);
+    const lotes = fatiarAlteracoes(
+      params.diferenca.alteracoes.map(truncarAlteracao),
+      TAMANHO_LOTE_ALTERACOES,
+    );
     for (let i = 0; i < lotes.length; i++) {
       aoProgresso(`Enviando alterações (${i + 1}/${lotes.length})…`);
       await enviarAlteracoesLote(id, lotes[i]!, fetchFn);

@@ -173,4 +173,69 @@ describe("Worker: autenticação e segurança", () => {
     expect(resAsset.status).toBe(200);
     expect(await resAsset.text()).toBe("asset-ok");
   });
+
+  it("limita 10 logins errados simultâneos a no máximo 5 respostas 401 e o restante 429", async () => {
+    const respostas = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        worker.fetch(
+          req("/api/login", {
+            metodo: "POST",
+            corpo: { senha: "errada" },
+            ip: "198.51.100.99",
+          }),
+          env,
+        ),
+      ),
+    );
+    const status = respostas.map((r) => r.status);
+    const total401 = status.filter((s) => s === 401).length;
+    const total429 = status.filter((s) => s === 429).length;
+    expect(total401).toBeLessThanOrEqual(5);
+    expect(total401 + total429).toBe(10);
+    expect(total429).toBeGreaterThanOrEqual(5);
+  });
+
+  it("agrupa tentativas IPv6 pelo prefixo /64 e limita corpo e tamanho da senha", async () => {
+    for (let i = 0; i < 5; i++) {
+      const res = await worker.fetch(
+        req("/api/login", {
+          metodo: "POST",
+          corpo: { senha: "errada" },
+          ip: `2001:db8:abcd:0001::${i + 1}`,
+        }),
+        env,
+      );
+      expect(res.status).toBe(401);
+    }
+
+    const bloqueada = await worker.fetch(
+      req("/api/login", {
+        metodo: "POST",
+        corpo: { senha: env.SENHA },
+        ip: "2001:db8:abcd:1:ffff:ffff:ffff:ffff",
+      }),
+      env,
+    );
+    expect(bloqueada.status).toBe(429);
+
+    const corpoGrande = await worker.fetch(
+      req("/api/login", {
+        metodo: "POST",
+        corpo: { senha: "a".repeat(1200) },
+        ip: "203.0.113.55",
+      }),
+      env,
+    );
+    expect(corpoGrande.status).toBe(413);
+
+    const senhaLonga = await worker.fetch(
+      req("/api/login", {
+        metodo: "POST",
+        corpo: { senha: "a".repeat(257) },
+        ip: "203.0.113.55",
+      }),
+      env,
+    );
+    expect(senhaLonga.status).toBe(400);
+  });
 });

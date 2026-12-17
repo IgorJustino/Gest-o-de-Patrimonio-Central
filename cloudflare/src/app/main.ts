@@ -34,8 +34,8 @@ function atualizarNavegacao(tela: NomeTela): void {
 
 async function recarregarEstado(): Promise<void> {
   const estado = await obterEstado();
-  estadoAtual = estado;
   await retratos.carregarParaEstado(estado);
+  estadoAtual = estado;
 }
 
 function irPara(hash: string): void {
@@ -56,15 +56,19 @@ function tratarErro(erro: unknown, container: HTMLElement): void {
   container.appendChild(caixaErro(extrairMensagemErro(erro)));
 }
 
-function criarContexto(estado: Estado): ContextoApp {
-  const nomesFontes = new Map<string, string>();
-  for (const f of estado.fontes) {
-    nomesFontes.set(f.id, f.nome);
-  }
+function criarContexto(): ContextoApp {
   return {
-    estado,
+    get estado() {
+      return estadoAtual!;
+    },
     retratos,
-    nomesFontes,
+    get nomesFontes() {
+      const nomesFontes = new Map<string, string>();
+      for (const f of estadoAtual?.fontes ?? []) {
+        nomesFontes.set(f.id, f.nome);
+      }
+      return nomesFontes;
+    },
     recarregarEstado,
     irPara,
     tratarErro,
@@ -100,7 +104,7 @@ async function renderizarRota(): Promise<void> {
 
   cabecalho.hidden = false;
   atualizarNavegacao(rota.tela);
-  const ctx = criarContexto(estadoAtual!);
+  const ctx = criarContexto();
 
   switch (rota.tela) {
     case "buscar":

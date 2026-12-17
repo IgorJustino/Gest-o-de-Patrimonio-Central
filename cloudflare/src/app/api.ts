@@ -40,6 +40,11 @@ export interface RespostaAlteracoes {
   totalPaginas: number;
 }
 
+export interface RespostaExportacaoAlteracoes {
+  alteracoes: AlteracaoConsulta[];
+  truncado: boolean;
+}
+
 export interface FiltroAlteracoes {
   fonte?: string;
   tipo?: TipoAlteracao | "";
@@ -230,20 +235,40 @@ export function listarColetas(
   );
 }
 
-export function listarAlteracoes(
-  filtro: FiltroAlteracoes = {},
-  fetchFn: FetchFn = globalThis.fetch,
-): Promise<RespostaAlteracoes> {
+function montarQueryAlteracoes(filtro: FiltroAlteracoes, incluirPagina: boolean): string {
   const params = new URLSearchParams();
   if (filtro.fonte) params.set("fonte", filtro.fonte);
   if (filtro.tipo) params.set("tipo", filtro.tipo);
   if (filtro.coleta) params.set("coleta", String(filtro.coleta));
   if (filtro.busca) params.set("busca", filtro.busca);
-  if (filtro.pagina && filtro.pagina > 1) params.set("pagina", String(filtro.pagina));
+  if (incluirPagina && filtro.pagina && filtro.pagina > 1) {
+    params.set("pagina", String(filtro.pagina));
+  }
   const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
+export function listarAlteracoes(
+  filtro: FiltroAlteracoes = {},
+  fetchFn: FetchFn = globalThis.fetch,
+): Promise<RespostaAlteracoes> {
   return requisicaoJson<RespostaAlteracoes>(
-    `/api/alteracoes${qs ? `?${qs}` : ""}`,
+    `/api/alteracoes${montarQueryAlteracoes(filtro, true)}`,
     {},
     fetchFn,
   );
+}
+
+export async function exportarAlteracoes(
+  filtro: FiltroAlteracoes = {},
+  fetchFn: FetchFn = globalThis.fetch,
+): Promise<RespostaExportacaoAlteracoes> {
+  const resposta = await requisicao(
+    `/api/alteracoes/exportar${montarQueryAlteracoes(filtro, false)}`,
+    {},
+    fetchFn,
+  );
+  const dados = (await resposta.json()) as { alteracoes: AlteracaoConsulta[]; truncado?: boolean };
+  const truncado = resposta.headers.get("X-Truncado") === "1" || Boolean(dados.truncado);
+  return { alteracoes: dados.alteracoes, truncado };
 }

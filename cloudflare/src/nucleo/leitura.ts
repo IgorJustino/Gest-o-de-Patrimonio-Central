@@ -4,6 +4,7 @@ import { chaveBusca, ehVago, limpar, semAcento } from "./normalizacao.js";
 
 const LINHAS_PROCURA_CABECALHO = 50;
 const DATA_MEIA_NOITE = /^(\d{4}-\d{2}-\d{2}) 00:00:00$/;
+const ERRO_PLANILHA = /^#(N\/A|REF!|VALUE!|DIV\/0!|NAME\?|NUM!|NULL!|GETTING_DATA|SPILL!|CALC!)$/;
 const CAMPOS_COMPARAVEIS: readonly CampoComparavel[] = [
   "descricao",
   "localizacao",
@@ -62,6 +63,9 @@ export function celulaParaTexto(valor: unknown): string {
     return Object.is(valor, -0) ? "0" : String(valor);
   }
   const texto = limpar(valor);
+  if (texto.startsWith("#ERROR_") || ERRO_PLANILHA.test(texto)) {
+    return "";
+  }
   return texto.replace(DATA_MEIA_NOITE, "$1");
 }
 
@@ -134,6 +138,14 @@ function lerCsvBruto(bytes: Uint8Array): LinhaBruta[] {
         skipEmptyLines: false,
       });
     }
+  }
+
+  const erroAspas = resultado.errors.find(
+    (e) => e.type === "Quotes" || e.code === "MissingQuotes" || /quote/i.test(e.code ?? ""),
+  );
+  if (erroAspas) {
+    const linha = typeof erroAspas.row === "number" ? erroAspas.row + 1 : 1;
+    throw new ErroLeitura(`O CSV tem aspas sem fechamento perto da linha ${linha}; corrija o arquivo.`);
   }
 
   const linhasBrutas = resultado.data;
@@ -275,10 +287,13 @@ function processarLinhas(
 
   const indiceCabecalho = acharCabecalho(linhas, fonte);
   const cabecalhoBruto = linhas[indiceCabecalho]!.celulas;
-  const largura = Math.max(
-    cabecalhoBruto.length,
-    ...linhas.slice(indiceCabecalho + 1).map((l) => l.celulas.length),
-  );
+  let largura = cabecalhoBruto.length;
+  for (let i = indiceCabecalho + 1; i < linhas.length; i++) {
+    const tam = linhas[i]!.celulas.length;
+    if (tam > largura) {
+      largura = tam;
+    }
+  }
   const cabecalhoNormalizado = Array.from({ length: largura }, (_, i) =>
     limpar(cabecalhoBruto[i] ?? ""),
   );

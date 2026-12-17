@@ -312,3 +312,11 @@ details summary {
   margin: 4px 0 0;
   padding-left: 20px;
 }
+
+.marcar-confirmacao {
+  margin-top: 8px;
+}
+
+th.coluna-chave {
+  width: 280px;
+}

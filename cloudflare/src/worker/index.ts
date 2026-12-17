@@ -5,6 +5,7 @@ import {
   tratarDescartarColeta,
   tratarEnviarAlteracoes,
   tratarEnviarRetrato,
+  tratarExportarAlteracoes,
   tratarListarAlteracoes,
   tratarListarColetas,
   tratarObterRetrato,
@@ -14,6 +15,14 @@ import { tratarEstado, tratarExcluirFonte, tratarSalvarFonte } from "./fontes.js
 import { erroJson, validarInteiroPositivo } from "./http.js";
 
 const METODOS_MUTAVEIS = new Set(["POST", "PUT", "DELETE"]);
+
+function decodificarParametro(valor: string): string | null {
+  try {
+    return decodeURIComponent(valor);
+  } catch {
+    return null;
+  }
+}
 
 async function rotearApi(request: Request, env: Env, caminho: string): Promise<Response> {
   const metodo = request.method.toUpperCase();
@@ -40,7 +49,10 @@ async function rotearApi(request: Request, env: Env, caminho: string): Promise<R
 
   const mFonte = /^\/api\/fontes\/([^/]+)$/.exec(caminho);
   if (mFonte) {
-    const id = decodeURIComponent(mFonte[1]!);
+    const id = decodificarParametro(mFonte[1]!);
+    if (id === null) {
+      return erroJson("Identificador de fonte inválido.", 400);
+    }
     if (metodo === "PUT") {
       return tratarSalvarFonte(request, env, id);
     }
@@ -51,8 +63,12 @@ async function rotearApi(request: Request, env: Env, caminho: string): Promise<R
 
   const mRetratoGet = /^\/api\/retratos\/([^/]+)\/([^/]+)$/.exec(caminho);
   if (mRetratoGet && metodo === "GET") {
-    const fonte = decodeURIComponent(mRetratoGet[1]!);
-    const coletaId = validarInteiroPositivo(decodeURIComponent(mRetratoGet[2]!));
+    const fonte = decodificarParametro(mRetratoGet[1]!);
+    const coletaRaw = decodificarParametro(mRetratoGet[2]!);
+    if (fonte === null || coletaRaw === null) {
+      return erroJson("Parâmetro inválido na URL.", 400);
+    }
+    const coletaId = validarInteiroPositivo(coletaRaw);
     if (coletaId === null) {
       return erroJson("Identificador de coleta inválido.", 400);
     }
@@ -70,7 +86,8 @@ async function rotearApi(request: Request, env: Env, caminho: string): Promise<R
 
   const mColetaAcao = /^\/api\/coletas\/([^/]+)\/(retrato|alteracoes|concluir|descartar)$/.exec(caminho);
   if (mColetaAcao) {
-    const coletaId = validarInteiroPositivo(decodeURIComponent(mColetaAcao[1]!));
+    const coletaRaw = decodificarParametro(mColetaAcao[1]!);
+    const coletaId = coletaRaw === null ? null : validarInteiroPositivo(coletaRaw);
     if (coletaId === null) {
       return erroJson("Identificador de coleta inválido.", 400);
     }
@@ -92,6 +109,9 @@ async function rotearApi(request: Request, env: Env, caminho: string): Promise<R
   if (metodo === "GET" && caminho === "/api/alteracoes") {
     return tratarListarAlteracoes(request, env);
   }
+  if (metodo === "GET" && caminho === "/api/alteracoes/exportar") {
+    return tratarExportarAlteracoes(request, env);
+  }
 
   return erroJson("Rota não encontrada.", 404);
 }
@@ -105,7 +125,9 @@ export default {
 
     try {
       return await rotearApi(request, env, url.pathname);
-    } catch {
+    } catch (erro) {
+      const mensagem = erro instanceof Error ? erro.message : String(erro);
+      console.error("Erro interno na API:", url.pathname, mensagem);
       return erroJson("Erro interno do servidor.", 500);
     }
   },

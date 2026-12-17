@@ -136,4 +136,22 @@ describe("diferenca", () => {
     expect(diff21de70.removidos).toBe(21);
     expect(diff21de70.bloqueio).toBeNull();
   });
+
+  it("avisa e exige confirmação quando alteracoes.length > 30000", () => {
+    const itensAntes = Array.from({ length: 30001 }, (_, i) =>
+      criarItem(String(i), String(i), String(i), { Número: String(i), Descrição: "Antes" }),
+    );
+    const itensDepois = Array.from({ length: 30001 }, (_, i) =>
+      criarItem(String(i), String(i), String(i), { Número: String(i), Descrição: "Depois" }),
+    );
+    const diff = compararRetrato(
+      criarRetrato(["Número", "Descrição"], itensAntes),
+      criarLeitura(["Número", "Descrição"], itensDepois),
+    );
+
+    expect(diff.alteracoes).toHaveLength(30001);
+    expect(diff.avisos.some((a) => a.includes("limite diário de gravações"))).toBe(true);
+    expect(diff.bloqueio).not.toBeNull();
+    expect(diff.bloqueio).toContain("limite diário de gravações");
+  });
 });

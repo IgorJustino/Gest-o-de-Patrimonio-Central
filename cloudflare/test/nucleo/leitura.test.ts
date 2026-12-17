@@ -289,4 +289,36 @@ describe("leitura", () => {
     expect(leitura.mapa).toEqual({ patrimonio: "Número" });
     expect(leitura.avisos).toHaveLength(1);
   });
+
+  it("converte erros de planilha (#N/A, #ERROR_...) para vazio e conta patrimônio #N/A em semNumero", async () => {
+    const csv = new TextEncoder().encode(
+      "Número;Descrição\n" +
+        "#N/A;Sem patrimônio\n" +
+        "001;#REF!\n" +
+        "002;#ERROR_DIV_0\n",
+    );
+    const leitura = await lerArquivo("erros.csv", csv, fonteBase, leitorNode);
+
+    expect(leitura.semNumero).toBe(1);
+    expect(leitura.itens).toHaveLength(2);
+    expect(leitura.itens[0]?.campos.descricao).toBe("");
+    expect(leitura.itens[1]?.campos.descricao).toBe("");
+  });
+
+  it("lança ErroLeitura quando CSV tem aspas sem fechamento", async () => {
+    const csv = new TextEncoder().encode('Número;Descrição\n001;"Mesa sem fechar\n002;Cadeira\n');
+    await expect(lerArquivo("aspas.csv", csv, fonteBase, leitorNode)).rejects.toThrow(
+      /O CSV tem aspas sem fechamento perto da linha \d+; corrija o arquivo\./,
+    );
+  });
+
+  it("lê arquivo grande (130 mil linhas) sem estourar a pilha com spread", async () => {
+    const linhas = ["Número;Descrição"];
+    for (let i = 1; i <= 130000; i++) {
+      linhas.push(`${i};Item ${i}`);
+    }
+    const csv = new TextEncoder().encode(linhas.join("\n"));
+    const leitura = await lerArquivo("grande.csv", csv, fonteBase, leitorNode);
+    expect(leitura.itens).toHaveLength(130000);
+  });
 });

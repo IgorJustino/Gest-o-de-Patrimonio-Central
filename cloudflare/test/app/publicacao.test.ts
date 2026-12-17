@@ -6,6 +6,10 @@ import {
   montarRetratoParaPublicacao,
   publicarColeta,
 } from "../../src/app/publicacao.js";
+import {
+  MENSAGEM_ERRO_CARREGAR_ATUAL,
+  resolverRetratoAnterior,
+} from "../../src/app/telas/enviar.js";
 import { descompactar } from "../../src/nucleo/impressao.js";
 import type { Alteracao, Diferenca, Leitura, Retrato } from "../../src/tipos.js";
 
@@ -317,5 +321,103 @@ describe("publicarColeta", () => {
       "POST /api/coletas/10/concluir",
       "POST /api/coletas/10/descartar",
     ]);
+  });
+
+  it("trunca campo em 120 e antes/depois em 4000 com reticências antes do envio", async () => {
+    let enviado: Alteracao[] = [];
+    const fetchSimulado: typeof fetch = async (input, init) => {
+      const url = String(input);
+      if (url === "/api/coletas") {
+        return new Response(JSON.stringify({ id: 11 }), { status: 201 });
+      }
+      if (url === "/api/coletas/11/retrato") {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (url === "/api/coletas/11/alteracoes") {
+        const corpo = JSON.parse(String(init?.body)) as { alteracoes: Alteracao[] };
+        enviado = corpo.alteracoes;
+        return new Response(JSON.stringify({ inseridas: enviado.length }), { status: 200 });
+      }
+      if (url === "/api/coletas/11/concluir") {
+        return new Response(JSON.stringify({ ok: true, concluidaEm: "2026-12-17T12:00:00Z" }), {
+          status: 200,
+        });
+      }
+      return new Response(null, { status: 404 });
+    };
+
+    const diferenca: Diferenca = {
+      inicial: false,
+      alteracoes: [
+        {
+          chave: "1",
+          busca: "1",
+          tipo: "alterado",
+          campo: "C".repeat(150),
+          antes: "A".repeat(4500),
+          depois: "D".repeat(4500),
+        },
+      ],
+      incluidos: 0,
+      removidos: 0,
+      alterados: 1,
+      colunasNovas: [],
+      colunasRetiradas: [],
+      avisos: [],
+      bloqueio: null,
+    };
+
+    await publicarColeta(
+      {
+        fonte: "cpat",
+        base: 1,
+        arquivoNome: "t.xlsx",
+        tamanho: 100,
+        sha256: "h",
+        impressao: "h:c",
+        leitura: leituraExemplo(),
+        diferenca,
+      },
+      { fetchFn: fetchSimulado },
+    );
+
+    expect(enviado).toHaveLength(1);
+    expect(enviado[0]?.campo).toBe(`${"C".repeat(119)}…`);
+    expect(enviado[0]?.antes).toBe(`${"A".repeat(3999)}…`);
+    expect(enviado[0]?.depois).toBe(`${"D".repeat(3999)}…`);
+  });
+
+  it("recusa envio se fonte.atual existe e retrato não carrega", async () => {
+    const fonteComAtual = {
+      id: "cpat",
+      nome: "CPAT",
+      abas: [],
+      linhaCabecalho: null,
+      colunas: { patrimonio: ["Número"] },
+      atual: {
+        id: 5,
+        fonte: "cpat",
+        criadaEm: "2026-12-17T10:00:00Z",
+        concluidaEm: "2026-12-17T10:01:00Z",
+        situacao: "ok" as const,
+        base: null,
+        arquivoNome: "a.xlsx",
+        impressao: "h",
+        linhas: 1,
+        incluidos: 1,
+        removidos: 0,
+        alterados: 0,
+        avisos: "",
+      },
+    };
+
+    await expect(
+      resolverRetratoAnterior(fonteComAtual, {
+        obterRetrato: () => null,
+        carregarParaEstado: async () => {
+          throw new Error("falha de rede");
+        },
+      }),
+    ).rejects.toThrow(MENSAGEM_ERRO_CARREGAR_ATUAL);
   });
 });

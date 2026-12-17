@@ -15,6 +15,8 @@ export async function exportarXlsx(
     link.click();
     link.remove();
   } finally {
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => {
+      URL.revokeObjectURL(url);
+    }, 60_000);
   }
 }

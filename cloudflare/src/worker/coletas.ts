@@ -8,6 +8,7 @@ const MAX_ALTERACOES_CHAMADA = 500;
 // O D1 aceita no máximo 100 parâmetros por instrução; cada alteração usa 8.
 const MAX_LINHAS_POR_INSERT = 12;
 const POR_PAGINA = 50;
+const LIMITE_EXPORTACAO_ALTERACOES = 20000;
 const LIMITE_COLETAS_MAX = 200;
 const EXPIRACAO_PENDENTE_MS = 24 * 60 * 60 * 1000;
 const TIPOS_VALIDOS = new Set<TipoAlteracao>(["incluido", "removido", "alterado"]);
@@ -43,40 +44,53 @@ function validarTextoOpcional(valor: unknown, max: number): string | null | unde
   return valor;
 }
 
-function validarAlteracao(item: unknown): Alteracao | null {
+type ResultadoValidacaoAlteracao =
+  | { ok: true; alteracao: Alteracao }
+  | { ok: false; erro: string };
+
+function validarAlteracao(item: unknown, indice: number): ResultadoValidacaoAlteracao {
   if (typeof item !== "object" || item === null || Array.isArray(item)) {
-    return null;
+    return { ok: false, erro: `Alteração ${indice}: formato inválido.` };
   }
   const obj = item as Record<string, unknown>;
   if (typeof obj.chave !== "string" || obj.chave.length === 0 || obj.chave.length > 255) {
-    return null;
+    return { ok: false, erro: `Alteração ${indice}: campo 'chave' inválido (obrigatório, até 255 caracteres).` };
   }
   if (typeof obj.busca !== "string" || obj.busca.length > 255) {
-    return null;
+    return { ok: false, erro: `Alteração ${indice}: campo 'busca' inválido (até 255 caracteres).` };
   }
   if (typeof obj.tipo !== "string" || !TIPOS_VALIDOS.has(obj.tipo as TipoAlteracao)) {
-    return null;
+    return { ok: false, erro: `Alteração ${indice}: campo 'tipo' inválido.` };
   }
   const campo = validarTextoOpcional(obj.campo, 120);
+  if (campo === undefined) {
+    return { ok: false, erro: `Alteração ${indice}: campo 'campo' inválido (até 120 caracteres).` };
+  }
   const antes = validarTextoOpcional(obj.antes, 4000);
+  if (antes === undefined) {
+    return { ok: false, erro: `Alteração ${indice}: campo 'antes' inválido (até 4000 caracteres).` };
+  }
   const depois = validarTextoOpcional(obj.depois, 4000);
-  if (campo === undefined || antes === undefined || depois === undefined) {
-    return null;
+  if (depois === undefined) {
+    return { ok: false, erro: `Alteração ${indice}: campo 'depois' inválido (até 4000 caracteres).` };
   }
   return {
-    chave: obj.chave,
-    busca: obj.busca,
-    tipo: obj.tipo as TipoAlteracao,
-    campo,
-    antes,
-    depois,
+    ok: true,
+    alteracao: {
+      chave: obj.chave,
+      busca: obj.busca,
+      tipo: obj.tipo as TipoAlteracao,
+      campo,
+      antes,
+      depois,
+    },
   };
 }
 
 async function limparPendentesAntigas(env: Env, fonte: string): Promise<void> {
   const corte = new Date(Date.now() - EXPIRACAO_PENDENTE_MS).toISOString();
   const antigas = await env.DB.prepare(
-    "SELECT id FROM coleta WHERE fonte = ? AND situacao = 'pendente' AND criada_em < ?",
+    "UPDATE coleta SET situacao = 'descartada' WHERE fonte = ? AND situacao = 'pendente' AND criada_em < ? RETURNING id",
   )
     .bind(fonte, corte)
     .all<{ id: number }>();
@@ -85,13 +99,18 @@ async function limparPendentesAntigas(env: Env, fonte: string): Promise<void> {
     return;
   }
 
-  await env.DB.prepare(
-    "UPDATE coleta SET situacao = 'descartada' WHERE fonte = ? AND situacao = 'pendente' AND criada_em < ?",
-  )
-    .bind(fonte, corte)
-    .run();
+  const ids = antigas.results.map((r) => r.id);
+  const declaracoes: D1PreparedStatement[] = [];
+  for (let i = 0; i < ids.length; i += 90) {
+    const fatia = ids.slice(i, i + 90);
+    const placeholders = fatia.map(() => "?").join(", ");
+    declaracoes.push(
+      env.DB.prepare(`DELETE FROM alteracao WHERE coleta IN (${placeholders})`).bind(...fatia),
+    );
+  }
+  await env.DB.batch(declaracoes);
 
-  const chaves = antigas.results.map((r) => chaveRetrato(fonte, r.id));
+  const chaves = ids.map((id) => chaveRetrato(fonte, id));
   await env.RETRATOS.delete(chaves);
 }
 
@@ -280,12 +299,12 @@ export async function tratarEnviarAlteracoes(request: Request, env: Env, coletaI
   }
 
   const validas: Alteracao[] = [];
-  for (const item of corpo.alteracoes) {
-    const alt = validarAlteracao(item);
-    if (!alt) {
-      return erroJson("Alteração inválida no lote.", 400);
+  for (let i = 0; i < corpo.alteracoes.length; i++) {
+    const res = validarAlteracao(corpo.alteracoes[i], i);
+    if (!res.ok) {
+      return erroJson(res.erro, 400);
     }
-    validas.push(alt);
+    validas.push(res.alteracao);
   }
 
   if (validas.length === 0) {
@@ -359,12 +378,29 @@ export async function tratarDescartarColeta(env: Env, coletaId: number): Promise
   }
 
   if (coleta.situacao === "pendente") {
-    await env.DB.prepare("UPDATE coleta SET situacao = 'descartada' WHERE id = ? AND situacao = 'pendente'")
-      .bind(coleta.id)
+    const resultado = await env.DB.batch([
+      env.DB.prepare("UPDATE coleta SET situacao = 'descartada' WHERE id = ? AND situacao = 'pendente'").bind(coleta.id),
+      env.DB.prepare(
+        `DELETE FROM alteracao
+         WHERE coleta = ?
+           AND EXISTS (SELECT 1 FROM coleta WHERE id = ? AND situacao = 'descartada')`,
+      ).bind(coleta.id, coleta.id),
+    ]);
+
+    if ((resultado[0]?.meta.changes ?? 0) !== 1) {
+      return erroJson("Coleta já concluída ou alterada; não pode ser descartada.", 409);
+    }
+  } else {
+    await env.DB.prepare(
+      `DELETE FROM alteracao
+       WHERE coleta = ?
+         AND EXISTS (SELECT 1 FROM coleta WHERE id = ? AND situacao = 'descartada')`,
+    )
+      .bind(coleta.id, coleta.id)
       .run();
   }
-  await env.RETRATOS.delete(chaveRetrato(coleta.fonte, coleta.id));
 
+  await env.RETRATOS.delete(chaveRetrato(coleta.fonte, coleta.id));
   return json({ ok: true });
 }
 
@@ -416,8 +452,11 @@ interface LinhaAlteracaoConsulta {
   criada_em: string;
 }
 
-export async function tratarListarAlteracoes(request: Request, env: Env): Promise<Response> {
-  const url = new URL(request.url);
+type FiltrosAlteracoes =
+  | { ok: true; where: string; params: unknown[]; paginaSolicitada: number }
+  | { ok: false; resposta: Response };
+
+function montarFiltrosAlteracoes(url: URL): FiltrosAlteracoes {
   const fonteParam = url.searchParams.get("fonte")?.trim() ?? "";
   const tipoParam = url.searchParams.get("tipo")?.trim() ?? "";
   const coletaParam = url.searchParams.get("coleta")?.trim() ?? "";
@@ -429,7 +468,7 @@ export async function tratarListarAlteracoes(request: Request, env: Env): Promis
 
   if (fonteParam) {
     if (!validarIdConsulta(fonteParam)) {
-      return erroJson("Identificador de fonte inválido.", 400);
+      return { ok: false, resposta: erroJson("Identificador de fonte inválido.", 400) };
     }
     condicoes.push("a.fonte = ?");
     params.push(fonteParam);
@@ -437,7 +476,7 @@ export async function tratarListarAlteracoes(request: Request, env: Env): Promis
 
   if (tipoParam) {
     if (!TIPOS_VALIDOS.has(tipoParam as TipoAlteracao)) {
-      return erroJson("Parâmetro 'tipo' inválido.", 400);
+      return { ok: false, resposta: erroJson("Parâmetro 'tipo' inválido.", 400) };
     }
     condicoes.push("a.tipo = ?");
     params.push(tipoParam);
@@ -446,7 +485,7 @@ export async function tratarListarAlteracoes(request: Request, env: Env): Promis
   if (coletaParam) {
     const coletaId = validarInteiroPositivo(coletaParam);
     if (coletaId === null) {
-      return erroJson("Parâmetro 'coleta' inválido.", 400);
+      return { ok: false, resposta: erroJson("Parâmetro 'coleta' inválido.", 400) };
     }
     condicoes.push("a.coleta = ?");
     params.push(coletaId);
@@ -454,7 +493,7 @@ export async function tratarListarAlteracoes(request: Request, env: Env): Promis
 
   if (buscaParam) {
     if (buscaParam.length > 255) {
-      return erroJson("Parâmetro 'busca' excede o tamanho máximo.", 400);
+      return { ok: false, resposta: erroJson("Parâmetro 'busca' excede o tamanho máximo.", 400) };
     }
     condicoes.push("a.busca = ?");
     params.push(buscaParam);
@@ -468,17 +507,40 @@ export async function tratarListarAlteracoes(request: Request, env: Env): Promis
     }
   }
 
-  const where = `WHERE ${condicoes.join(" AND ")}`;
+  return { ok: true, where: `WHERE ${condicoes.join(" AND ")}`, params, paginaSolicitada };
+}
+
+function mapearAlteracaoConsulta(r: LinhaAlteracaoConsulta) {
+  return {
+    id: r.id,
+    coleta: r.coleta,
+    fonte: r.fonte,
+    chave: r.chave,
+    busca: r.busca,
+    tipo: r.tipo,
+    campo: r.campo,
+    antes: r.antes,
+    depois: r.depois,
+    concluidaEm: r.concluida_em,
+    criadaEm: r.criada_em,
+  };
+}
+
+export async function tratarListarAlteracoes(request: Request, env: Env): Promise<Response> {
+  const filtros = montarFiltrosAlteracoes(new URL(request.url));
+  if (!filtros.ok) {
+    return filtros.resposta;
+  }
 
   const contagem = await env.DB.prepare(
-    `SELECT COUNT(*) AS total FROM alteracao a JOIN coleta c ON c.id = a.coleta ${where}`,
+    `SELECT COUNT(*) AS total FROM alteracao a JOIN coleta c ON c.id = a.coleta ${filtros.where}`,
   )
-    .bind(...params)
+    .bind(...filtros.params)
     .first<{ total: number }>();
 
   const total = contagem?.total ?? 0;
   const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
-  const pagina = Math.min(Math.max(1, paginaSolicitada), totalPaginas);
+  const pagina = Math.min(Math.max(1, filtros.paginaSolicitada), totalPaginas);
   const offset = (pagina - 1) * POR_PAGINA;
 
   const linhas = await env.DB.prepare(
@@ -486,30 +548,49 @@ export async function tratarListarAlteracoes(request: Request, env: Env): Promis
             c.concluida_em, c.criada_em
      FROM alteracao a
      JOIN coleta c ON c.id = a.coleta
-     ${where}
+     ${filtros.where}
      ORDER BY a.id DESC
      LIMIT ? OFFSET ?`,
   )
-    .bind(...params, POR_PAGINA, offset)
+    .bind(...filtros.params, POR_PAGINA, offset)
     .all<LinhaAlteracaoConsulta>();
 
   return json({
-    alteracoes: linhas.results.map((r) => ({
-      id: r.id,
-      coleta: r.coleta,
-      fonte: r.fonte,
-      chave: r.chave,
-      busca: r.busca,
-      tipo: r.tipo,
-      campo: r.campo,
-      antes: r.antes,
-      depois: r.depois,
-      concluidaEm: r.concluida_em,
-      criadaEm: r.criada_em,
-    })),
+    alteracoes: linhas.results.map(mapearAlteracaoConsulta),
     total,
     pagina,
     porPagina: POR_PAGINA,
     totalPaginas,
   });
+}
+
+export async function tratarExportarAlteracoes(request: Request, env: Env): Promise<Response> {
+  const filtros = montarFiltrosAlteracoes(new URL(request.url));
+  if (!filtros.ok) {
+    return filtros.resposta;
+  }
+
+  const linhas = await env.DB.prepare(
+    `SELECT a.id, a.coleta, a.fonte, a.chave, a.busca, a.tipo, a.campo, a.antes, a.depois,
+            c.concluida_em, c.criada_em
+     FROM alteracao a
+     JOIN coleta c ON c.id = a.coleta
+     ${filtros.where}
+     ORDER BY a.id DESC
+     LIMIT ?`,
+  )
+    .bind(...filtros.params, LIMITE_EXPORTACAO_ALTERACOES)
+    .all<LinhaAlteracaoConsulta>();
+
+  const truncado = linhas.results.length >= LIMITE_EXPORTACAO_ALTERACOES;
+  const cabecalhos = truncado ? { "X-Truncado": "1" } : undefined;
+
+  return json(
+    {
+      alteracoes: linhas.results.map(mapearAlteracaoConsulta),
+      truncado,
+    },
+    200,
+    cabecalhos,
+  );
 }

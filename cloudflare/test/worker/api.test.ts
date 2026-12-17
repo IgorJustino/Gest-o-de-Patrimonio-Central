@@ -436,4 +436,179 @@ describe("Worker: fontes, coletas, retratos e alterações", () => {
     );
     expect(resStream.status).toBe(413);
   });
+
+  it("não apaga retrato nem alterações se concluir executar antes do UPDATE do descartar", async () => {
+    await criarFontePadrao("cpat");
+    const { id } = (await (
+      await enviar(
+        jsonReq("/api/coletas", "POST", {
+          fonte: "cpat",
+          base: null,
+          arquivoNome: "corrida.xlsx",
+          impressao: "h1",
+          linhas: 1,
+          incluidos: 1,
+          removidos: 0,
+          alterados: 0,
+          avisos: "",
+        }),
+      )
+    ).json()) as { id: number };
+
+    await enviar(
+      new Request(`https://central.exemplo/api/coletas/${id}/retrato`, {
+        method: "PUT",
+        headers: { Cookie: cookie, "X-Requested-With": "central" },
+        body: new Uint8Array([10, 20, 30]),
+      }),
+    );
+
+    await enviar(
+      jsonReq(`/api/coletas/${id}/alteracoes`, "POST", {
+        alteracoes: [
+          { chave: "PAT-1", busca: "1", tipo: "incluido", campo: null, antes: null, depois: null },
+        ],
+      }),
+    );
+
+    // Simula concluir executando exatamente entre a leitura inicial e o batch UPDATE do descartar.
+    const batchOriginal = env.DB.batch.bind(env.DB);
+    let interceptou = false;
+    const dbComCorrida = Object.assign(Object.create(Object.getPrototypeOf(env.DB)), env.DB, {
+      batch: async (stmts: D1PreparedStatement[]) => {
+        if (!interceptou) {
+          interceptou = true;
+          const resConcluir = await enviar(jsonReq(`/api/coletas/${id}/concluir`, "POST"));
+          expect(resConcluir.status).toBe(200);
+        }
+        return batchOriginal(stmts);
+      },
+    }) as D1Database;
+
+    const envCorrida: Env = { ...env, DB: dbComCorrida };
+    const resDescartar = await worker.fetch(
+      jsonReq(`/api/coletas/${id}/descartar`, "POST"),
+      envCorrida,
+    );
+    expect(resDescartar.status).toBe(409);
+
+    // Retrato no R2 e alterações no D1 devem continuar intactos.
+    expect(await env.RETRATOS.head(`retratos/cpat/${id}.json.gz`)).not.toBeNull();
+    const resAlts = await enviar(jsonReq(`/api/alteracoes?coleta=${id}`, "GET"));
+    const dadosAlts = (await resAlts.json()) as { total: number };
+    expect(dadosAlts.total).toBe(1);
+  });
+
+  it("informa campo e índice específicos ao rejeitar alteração inválida no lote", async () => {
+    await criarFontePadrao("cpat");
+    const { id } = (await (
+      await enviar(
+        jsonReq("/api/coletas", "POST", {
+          fonte: "cpat",
+          base: null,
+          arquivoNome: "inv.xlsx",
+          impressao: "h1",
+          linhas: 1,
+          incluidos: 0,
+          removidos: 0,
+          alterados: 1,
+          avisos: "",
+        }),
+      )
+    ).json()) as { id: number };
+
+    const res = await enviar(
+      jsonReq(`/api/coletas/${id}/alteracoes`, "POST", {
+        alteracoes: [
+          { chave: "PAT-1", busca: "1", tipo: "incluido", campo: null, antes: null, depois: null },
+          {
+            chave: "PAT-2",
+            busca: "2",
+            tipo: "alterado",
+            campo: "Descrição",
+            antes: "x".repeat(4001),
+            depois: "y",
+          },
+        ],
+      }),
+    );
+    expect(res.status).toBe(400);
+    const corpo = (await res.json()) as { erro: string };
+    expect(corpo.erro).toContain("1");
+    expect(corpo.erro).toContain("antes");
+  });
+
+  it("exporta alterações em consulta única e sinaliza X-Truncado quando atinge 20000", async () => {
+    await criarFontePadrao("cpat");
+    const { id } = (await (
+      await enviar(
+        jsonReq("/api/coletas", "POST", {
+          fonte: "cpat",
+          base: null,
+          arquivoNome: "exp.xlsx",
+          impressao: "h1",
+          linhas: 1,
+          incluidos: 20000,
+          removidos: 0,
+          alterados: 0,
+          avisos: "",
+        }),
+      )
+    ).json()) as { id: number };
+
+    await enviar(
+      new Request(`https://central.exemplo/api/coletas/${id}/retrato`, {
+        method: "PUT",
+        headers: { Cookie: cookie, "X-Requested-With": "central" },
+        body: new Uint8Array([1, 2]),
+      }),
+    );
+
+    const dbFalso = env.DB as unknown as {
+      sqlite: {
+        exec: (sql: string) => void;
+        prepare: (sql: string) => { run: (...args: unknown[]) => void };
+      };
+    };
+    dbFalso.sqlite.exec("BEGIN");
+    const insertStmt = dbFalso.sqlite.prepare(
+      "INSERT INTO alteracao (coleta, fonte, chave, busca, tipo, campo, antes, depois) VALUES (?, 'cpat', ?, ?, 'incluido', NULL, NULL, NULL)",
+    );
+    for (let i = 0; i < 20000; i++) {
+      insertStmt.run(id, `PAT-${i}`, String(i));
+    }
+    dbFalso.sqlite.exec("COMMIT");
+
+    await enviar(jsonReq(`/api/coletas/${id}/concluir`, "POST"));
+
+    const resExp = await enviar(jsonReq(`/api/alteracoes/exportar?coleta=${id}`, "GET"));
+    expect(resExp.status).toBe(200);
+    expect(resExp.headers.get("X-Truncado")).toBe("1");
+    const dados = (await resExp.json()) as { alteracoes: unknown[]; truncado: boolean };
+    expect(dados.alteracoes).toHaveLength(20000);
+    expect(dados.truncado).toBe(true);
+  });
+
+  it("retorna 400 para decodeURIComponent inválido e atualiza fonte com ON CONFLICT", async () => {
+    const resMalformada = await enviar(jsonReq("/api/fontes/%E0%A4%A", "DELETE"));
+    expect(resMalformada.status).toBe(400);
+
+    await criarFontePadrao("cpat");
+    const resAtualizar = await enviar(
+      jsonReq("/api/fontes/cpat", "PUT", {
+        id: "cpat",
+        nome: "CPAT Atualizada",
+        abas: ["NovaAba"],
+        linhaCabecalho: 2,
+        colunas: { patrimonio: ["Número"] },
+      }),
+    );
+    expect(resAtualizar.status).toBe(200);
+
+    const resEstado = await enviar(jsonReq("/api/estado", "GET"));
+    const estado = (await resEstado.json()) as Estado;
+    expect(estado.fontes[0]?.nome).toBe("CPAT Atualizada");
+    expect(estado.fontes[0]?.abas).toEqual(["NovaAba"]);
+    expect(estado.fontes[0]?.linhaCabecalho).toBe(2);
+  });
 });

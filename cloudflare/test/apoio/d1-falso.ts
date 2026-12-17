@@ -5,6 +5,10 @@ const ESQUEMA_INICIAL = readFileSync(
   new URL("../../migrations/0001_inicial.sql", import.meta.url),
   "utf8",
 );
+const ESQUEMA_0002 = readFileSync(
+  new URL("../../migrations/0002_indice_alteracao.sql", import.meta.url),
+  "utf8",
+);
 
 function normalizarParametro(valor: unknown): SQLInputValue {
   if (valor === undefined || valor === null) {
@@ -105,6 +109,7 @@ export class D1Falso {
     this.sqlite.exec("PRAGMA foreign_keys = ON;");
     if (aplicarMigracao) {
       this.sqlite.exec(ESQUEMA_INICIAL);
+      this.sqlite.exec(ESQUEMA_0002);
     }
   }
 

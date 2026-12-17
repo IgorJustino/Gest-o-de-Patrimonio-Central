@@ -80,8 +80,7 @@ export async function renderizarPatrimonio(
       det.appendChild(el("summary", { texto: ctx.nomesFontes.get(fonte) ?? fonte }));
       const tabDados = el("table");
       for (const [col, val] of Object.entries(item.dados)) {
-        const th = el("th", { texto: col });
-        th.style.width = "280px";
+        const th = el("th", { classe: "coluna-chave", texto: col });
         tabDados.appendChild(el("tr", {}, th, el("td", { texto: val })));
       }
       det.appendChild(tabDados);

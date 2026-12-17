@@ -81,6 +81,9 @@ O núcleo (`src/nucleo`) é puro: sem DOM, sem fetch, testável no Node 20+ (usa
 - `incluido` (chave nova), `removido` (chave ausente), `alterado` (uma entrada por coluna).
 - **Trava de segurança**: se não inicial e `removidos > 20` e `removidos > 30%` dos itens
   anteriores → `bloqueio` com a explicação; a interface só publica com confirmação explícita.
+- **Limite de gravações**: se `alteracoes.length > 30000` → aviso de que a publicação consome
+  grande parte do limite diário de gravações do banco gratuito e `bloqueio` exigindo confirmação
+  explícita.
 - Aviso se a nova leitura tem menos da metade dos itens anteriores.
 
 ### Consulta (`consulta.ts`, ref. `consulta.py`)
@@ -131,14 +134,15 @@ com status adequado (400, 401, 404, 409, 413, 429).
 | `POST /api/coletas/:id/descartar` | Marca `descartada` e apaga o retrato do R2. |
 | `GET /api/coletas?fonte=&limite=` | Histórico (mais recentes primeiro, limite ≤ 200). |
 | `GET /api/alteracoes?fonte=&tipo=&coleta=&busca=&pagina=` | Alterações **apenas de coletas `ok`**, com a data da coleta; paginação 50, limitada ao intervalo válido; total. |
+| `GET /api/alteracoes/exportar?fonte=&tipo=&coleta=&busca=` | Exportação de alterações de coletas `ok` em uma única consulta com `LIMIT 20000` (cabeçalho `X-Truncado: 1` se atingido). |
 
 Coletas `pendente` com mais de 24 h podem ser descartadas na próxima `POST /api/coletas` da mesma
 fonte (limpeza oportunista). Alterações de coletas não `ok` nunca aparecem nas consultas.
 
-### Esquema D1 (`migrations/0001_inicial.sql`)
+### Esquema D1 (`migrations/0001_inicial.sql` e `0002_indice_alteracao.sql`)
 - `fonte(id TEXT PK, nome, abas TEXT json, linha_cabecalho INTEGER NULL, colunas TEXT json, criada_em, atualizada_em)`
 - `coleta(id INTEGER PK, fonte REFERENCES fonte, criada_em, concluida_em, situacao, base, arquivo_nome, impressao, linhas, incluidos, removidos, alterados, avisos)`; índice `(fonte, situacao, id)`.
-- `alteracao(id INTEGER PK, coleta REFERENCES coleta, fonte, chave, busca, tipo, campo, antes, depois)`; índices `(coleta)`, `(busca)`.
+- `alteracao(id INTEGER PK, coleta REFERENCES coleta, fonte, chave, busca, tipo, campo, antes, depois)`; índices `(coleta)`, `(busca)`, `(coleta, id)`.
 - `tentativa_login(ip TEXT, em INTEGER)`; índice `(ip, em)`.
 
 ## Interface

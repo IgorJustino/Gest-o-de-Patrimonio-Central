@@ -195,21 +195,18 @@ export async function tratarSalvarFonte(request: Request, env: Env, id: string):
   const abasJson = JSON.stringify(fonte.abas);
   const colunasJson = JSON.stringify(fonte.colunas);
 
-  const existente = await env.DB.prepare("SELECT id FROM fonte WHERE id = ?").bind(id).first<{ id: string }>();
-
-  if (existente) {
-    await env.DB.prepare(
-      "UPDATE fonte SET nome = ?, abas = ?, linha_cabecalho = ?, colunas = ?, atualizada_em = ? WHERE id = ?",
-    )
-      .bind(fonte.nome, abasJson, fonte.linhaCabecalho, colunasJson, agora, id)
-      .run();
-  } else {
-    await env.DB.prepare(
-      "INSERT INTO fonte (id, nome, abas, linha_cabecalho, colunas, criada_em, atualizada_em) VALUES (?, ?, ?, ?, ?, ?, ?)",
-    )
-      .bind(id, fonte.nome, abasJson, fonte.linhaCabecalho, colunasJson, agora, agora)
-      .run();
-  }
+  await env.DB.prepare(
+    `INSERT INTO fonte (id, nome, abas, linha_cabecalho, colunas, criada_em, atualizada_em)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET
+       nome = excluded.nome,
+       abas = excluded.abas,
+       linha_cabecalho = excluded.linha_cabecalho,
+       colunas = excluded.colunas,
+       atualizada_em = excluded.atualizada_em`,
+  )
+    .bind(id, fonte.nome, abasJson, fonte.linhaCabecalho, colunasJson, agora, agora)
+    .run();
 
   return json(fonte);
 }

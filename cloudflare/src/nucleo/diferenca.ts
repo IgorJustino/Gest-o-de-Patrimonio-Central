@@ -1,5 +1,7 @@
 import type { Alteracao, Diferenca, Item, Leitura, Retrato } from "../tipos.js";
 
+const LIMITE_ALTERACOES_AVISO = 30000;
+
 /** Compara uma nova leitura com o retrato anterior da mesma fonte. */
 export function compararRetrato(anterior: Retrato | null, leitura: Leitura): Diferenca {
   if (anterior === null) {
@@ -101,11 +103,21 @@ export function compararRetrato(anterior: Retrato | null, leitura: Leitura): Dif
   }
 
   const totalAnterior = anterior.itens.length;
-  const bloqueio =
-    removidos > 20 && removidos * 100 > totalAnterior * 30
-      ? `A coleta removeria ${removidos} dos ${totalAnterior} itens anteriores ` +
-        "(mais de 30% e mais de 20 itens). Verifique a planilha antes de confirmar a publicação."
-      : null;
+  const motivosBloqueio: string[] = [];
+  if (removidos > 20 && removidos * 100 > totalAnterior * 30) {
+    motivosBloqueio.push(
+      `A coleta removeria ${removidos} dos ${totalAnterior} itens anteriores ` +
+        "(mais de 30% e mais de 20 itens). Verifique a planilha antes de confirmar a publicação.",
+    );
+  }
+  if (alteracoes.length > LIMITE_ALTERACOES_AVISO) {
+    const avisoLimite =
+      `A publicação registrará ${alteracoes.length} alterações, ` +
+      "o que consome grande parte do limite diário de gravações do banco gratuito.";
+    avisos.push(avisoLimite);
+    motivosBloqueio.push(`${avisoLimite} Confirme para prosseguir com a publicação.`);
+  }
+  const bloqueio = motivosBloqueio.length > 0 ? motivosBloqueio.join(" ") : null;
 
   return {
     inicial: false,

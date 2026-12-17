@@ -1,6 +1,7 @@
 import type { TipoAlteracao } from "../../tipos.js";
-import { listarAlteracoes, type AlteracaoConsulta } from "../api.js";
+import { exportarAlteracoes, listarAlteracoes } from "../api.js";
 import {
+  caixaAviso,
   criarPaginacao,
   el,
   formatarData,
@@ -80,27 +81,21 @@ export async function renderizarAlteracoes(
   container.appendChild(areaResultado);
 
   async function exportarTodas(): Promise<void> {
-    const todas: AlteracaoConsulta[] = [];
-    const primeira = await listarAlteracoes({
+    const resp = await exportarAlteracoes({
       fonte: selFonte.value || undefined,
       tipo: (selTipo.value as TipoAlteracao | "") || undefined,
       coleta: coletaId,
-      pagina: 1,
     });
-    todas.push(...primeira.alteracoes);
-    for (let p = 2; p <= primeira.totalPaginas; p++) {
-      const resp = await listarAlteracoes({
-        fonte: selFonte.value || undefined,
-        tipo: (selTipo.value as TipoAlteracao | "") || undefined,
-        coleta: coletaId,
-        pagina: p,
-      });
-      todas.push(...resp.alteracoes);
+    if (resp.truncado) {
+      areaResultado.insertBefore(
+        caixaAviso("A exportação foi limitada aos 20.000 registros mais recentes; use os filtros para restringir."),
+        areaResultado.firstChild,
+      );
     }
     await exportarXlsx(
       "alteracoes.xlsx",
       ["Coleta", "Planilha", "Patrimônio", "Tipo", "Coluna", "Antes", "Depois"],
-      todas.map((r) => [
+      resp.alteracoes.map((r) => [
         formatarData(r.concluidaEm ?? r.criadaEm),
         ctx.nomesFontes.get(r.fonte) ?? r.fonte,
         r.chave,

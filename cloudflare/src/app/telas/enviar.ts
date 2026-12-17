@@ -3,10 +3,14 @@ import { impressaoFonte, sha256Hex } from "../../nucleo/impressao.js";
 import {
   CAMPOS,
   type Campo,
+  type Coleta,
   type Diferenca,
+  type Estado,
   type Fonte,
   type Leitura,
+  type Retrato,
 } from "../../tipos.js";
+import { ErroApi } from "../api.js";
 import {
   caixaAviso,
   caixaErro,
@@ -18,6 +22,36 @@ import { publicarColeta } from "../publicacao.js";
 import { extrairMensagemErro, type ContextoApp } from "./comum.js";
 
 const MAX_AMOSTRA = 20;
+export const MENSAGEM_ERRO_CARREGAR_ATUAL =
+  "Não foi possível carregar a coleta atual desta planilha; tente novamente.";
+
+export interface LeitorRetratoAnterior {
+  obterRetrato(fonte: string, coletaId: number): Retrato | null;
+  carregarParaEstado(estado: Estado): Promise<unknown>;
+}
+
+export async function resolverRetratoAnterior(
+  fonte: Fonte & { atual: Coleta | null },
+  retratos: LeitorRetratoAnterior,
+): Promise<Retrato | null> {
+  if (!fonte.atual) {
+    return null;
+  }
+  const emCache = retratos.obterRetrato(fonte.id, fonte.atual.id);
+  if (emCache) {
+    return emCache;
+  }
+  try {
+    await retratos.carregarParaEstado({ fontes: [fonte] });
+  } catch {
+    throw new Error(MENSAGEM_ERRO_CARREGAR_ATUAL);
+  }
+  const carregado = retratos.obterRetrato(fonte.id, fonte.atual.id);
+  if (!carregado) {
+    throw new Error(MENSAGEM_ERRO_CARREGAR_ATUAL);
+  }
+  return carregado;
+}
 
 function lerNoWorker(
   arquivo: File,
@@ -134,9 +168,7 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
         return;
       }
 
-      const anterior = fonte.atual
-        ? ctx.retratos.obterRetrato(fonte.id, fonte.atual.id)
-        : null;
+      const anterior = await resolverRetratoAnterior(fonte, ctx.retratos);
       const diferenca = compararRetrato(anterior, leitura);
 
       exibirPrevia({
@@ -224,11 +256,10 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
       chkConfirmar = el("input", { attrs: { type: "checkbox" } }) as HTMLInputElement;
       const lbl = el(
         "label",
-        { classe: "marcar" },
+        { classe: "marcar marcar-confirmacao" },
         chkConfirmar,
         "Publicar mesmo assim",
       );
-      lbl.style.marginTop = "8px";
       caixa.appendChild(lbl);
       areaPrevia.appendChild(caixa);
     }
@@ -328,6 +359,13 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
         ctx.irPara("#/coletas");
       } catch (erro) {
         limparElemento(areaStatus);
+        if (erro instanceof ErroApi && erro.status === 409) {
+          try {
+            await ctx.recarregarEstado();
+          } catch {
+            // Preserva a mensagem de conflito original caso a recarga falhe.
+          }
+        }
         ctx.tratarErro(erro, areaStatus);
         btnCancelar.disabled = false;
         btnPublicar.disabled = chkConfirmar ? !chkConfirmar.checked : false;

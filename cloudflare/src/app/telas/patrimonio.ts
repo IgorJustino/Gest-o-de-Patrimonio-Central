@@ -6,6 +6,7 @@ import {
   caixaAviso,
   criarPaginacao,
   el,
+  etiquetaSituacao,
   formatarData,
   limparElemento,
 } from "../dom.js";
@@ -59,7 +60,12 @@ export async function renderizarPatrimonio(
     for (const campo of CAMPOS_COMPARAVEIS) {
       const tr = el("tr", {}, el("th", { texto: CAMPOS[campo] }));
       for (const { item } of itens) {
-        tr.appendChild(el("td", { texto: item.campos[campo] ?? "" }));
+        const val = item.campos[campo] ?? "";
+        if (campo === "situacao" && val) {
+          tr.appendChild(el("td", {}, etiquetaSituacao(val)));
+        } else {
+          tr.appendChild(el("td", { texto: val }));
+        }
       }
       tabela.appendChild(tr);
     }

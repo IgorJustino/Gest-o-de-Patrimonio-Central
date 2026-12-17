@@ -3,6 +3,7 @@ import {
   caixaAviso,
   criarPaginacao,
   el,
+  etiquetaSituacao,
   formatarData,
   formatarNumero,
   limparElemento,
@@ -167,7 +168,7 @@ export function renderizarBuscar(container: HTMLElement, ctx: ContextoApp): void
             el("td", { texto: item.campos.descricao ?? "" }),
             el("td", { texto: item.campos.localizacao ?? "" }),
             el("td", { texto: item.campos.unidade ?? "" }),
-            el("td", { texto: item.campos.situacao ?? "" }),
+            el("td", {}, item.campos.situacao ? etiquetaSituacao(item.campos.situacao) : ""),
           ),
         );
       }

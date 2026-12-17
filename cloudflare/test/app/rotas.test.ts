@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { analisarHash, linkAlteracoes, linkPatrimonio } from "../../src/app/rotas.js";
+import {
+  analisarHash,
+  linkAlteracoes,
+  linkComparar,
+  linkPatrimonio,
+} from "../../src/app/rotas.js";
 
 describe("rotas por hash", () => {
   it("reconhece rotas principais", () => {
@@ -39,6 +44,35 @@ describe("rotas por hash", () => {
     expect(
       linkAlteracoes({ fonte: "cpat", tipo: "incluido", coleta: 5, pagina: 2 }),
     ).toBe("#/alteracoes?fonte=cpat&tipo=incluido&coleta=5&pagina=2");
+  });
+
+  it("analisa e gera filtros de comparação", () => {
+    expect(analisarHash("#/comparar")).toEqual({ tela: "comparar" });
+    expect(
+      analisarHash(
+        "#/comparar?a=ahar&b=cpat&status=divergente&campo=localizacao&campos=localizacao,unidade&q=sala&pagina=2",
+      ),
+    ).toEqual({
+      tela: "comparar",
+      a: "ahar",
+      b: "cpat",
+      status: "divergente",
+      campo: "localizacao",
+      campos: ["localizacao", "unidade"],
+      q: "sala",
+      pagina: 2,
+    });
+    expect(
+      linkComparar({
+        a: "ahar",
+        b: "cpat",
+        status: "divergente",
+        campo: "localizacao",
+        q: "sala",
+        pagina: 2,
+      }),
+    ).toBe("#/comparar?a=ahar&b=cpat&status=divergente&campo=localizacao&q=sala&pagina=2");
+    expect(linkComparar({ a: "ahar", b: "cpat", pagina: 1 })).toBe("#/comparar?a=ahar&b=cpat");
   });
 
   it("faz fallback para buscar em rota desconhecida", () => {

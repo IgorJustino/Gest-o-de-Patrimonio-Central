@@ -1,3 +1,5 @@
+import { semAcento } from "../nucleo/normalizacao.js";
+
 export type FilhoDom = Node | string | number | null | undefined | false;
 
 export function el<K extends keyof HTMLElementTagNameMap>(
@@ -44,6 +46,30 @@ export function caixaAviso(texto: string): HTMLElement {
 
 export function caixaErro(texto: string): HTMLElement {
   return el("div", { classe: "erro-caixa", texto });
+}
+
+export function etiquetaSituacao(valor: string): HTMLElement {
+  const texto = valor.trim();
+  if (!texto) {
+    return el("span", { classe: "situacao-vazia" });
+  }
+  const norm = semAcento(texto);
+  let variante = "situacao-outra";
+  if (norm === "bom" || norm === "otimo" || norm === "novo") {
+    variante = "situacao-boa";
+  } else if (norm === "regular") {
+    variante = "situacao-regular";
+  } else if (norm === "ruim") {
+    variante = "situacao-ruim";
+  } else if (
+    norm === "pessimo" ||
+    norm === "pessima" ||
+    norm === "inservivel" ||
+    norm === "irrecuperavel"
+  ) {
+    variante = "situacao-critica";
+  }
+  return el("span", { classe: `etiqueta-situacao ${variante}`, texto });
 }
 
 export function formatarNumero(valor: number): string {

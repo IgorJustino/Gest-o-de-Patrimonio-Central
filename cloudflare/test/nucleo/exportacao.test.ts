@@ -30,6 +30,36 @@ describe("exportacao", () => {
     expect(lidas[1]?.[2]).toBe("abcdef");
     expect(String(lidas[1]?.[3]).length).toBe(32767);
   });
+
+  it("aplica cores de fundo opcionais mantendo células como texto", async () => {
+    const planilha = montarPlanilha(
+      ["Patrimônio", "Local (A)", "Local (B)"],
+      [
+        ["001", "Sala 1", "Sala 2"],
+        ["002", "Sala 3", ""],
+      ],
+      {
+        coresFundo: [
+          [undefined, "#fde2e2", "#fde2e2"],
+          ["#fef3c7", "#fef3c7", "#fef3c7"],
+        ],
+      },
+    );
+    expect(planilha[1]?.[1]).toEqual({
+      value: "Sala 1",
+      type: String,
+      backgroundColor: "#fde2e2",
+    });
+    expect(planilha[2]?.[0]).toEqual({
+      value: "002",
+      type: String,
+      backgroundColor: "#fef3c7",
+    });
+
+    const buffer = await writeXlsxFile(planilha, { buffer: true });
+    const lidas = await readXlsxFile(buffer);
+    expect(lidas[1]).toEqual(["001", "Sala 1", "Sala 2"]);
+  });
 });
 
 describe("impressao", () => {

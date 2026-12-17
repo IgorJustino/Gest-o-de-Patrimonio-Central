@@ -1,6 +1,6 @@
 import { CAMPOS, type Campo, type Fonte } from "../../tipos.js";
 import { excluirFonte, salvarFonte } from "../api.js";
-import { el, limparElemento } from "../dom.js";
+import { cabecalhoPagina, el, envolverTabela, limparElemento } from "../dom.js";
 import type { ContextoApp } from "./comum.js";
 
 const MODELO_CPAT: Fonte = {
@@ -25,13 +25,24 @@ function dividirLista(texto: string, separador: string): string[] {
 }
 
 export function renderizarPlanilhas(container: HTMLElement, ctx: ContextoApp): void {
-  container.appendChild(el("h1", { texto: "Planilhas" }));
+  const btnNova = el("button", {
+    classe: "compacto",
+    texto: "+ Nova planilha",
+    attrs: { type: "button" },
+  });
+
+  container.appendChild(
+    cabecalhoPagina("Planilhas", {
+      subtitulo: "Configuração de fontes, abas e mapeamento de colunas",
+      acoes: [btnNova],
+    }),
+  );
 
   const areaFeedback = el("div");
   container.appendChild(areaFeedback);
 
-  const tabela = el(
-    "table",
+  const thead = el(
+    "thead",
     {},
     el(
       "tr",
@@ -44,9 +55,10 @@ export function renderizarPlanilhas(container: HTMLElement, ctx: ContextoApp): v
       el("th", { texto: "Ações" }),
     ),
   );
+  const tbody = el("tbody");
 
   if (ctx.estado.fontes.length === 0) {
-    tabela.appendChild(
+    tbody.appendChild(
       el(
         "tr",
         {},
@@ -60,14 +72,17 @@ export function renderizarPlanilhas(container: HTMLElement, ctx: ContextoApp): v
   } else {
     for (const f of ctx.estado.fontes) {
       const btnEditar = el("button", {
-        classe: "secundario",
+        classe: "secundario compacto",
         texto: "Editar",
         attrs: { type: "button" },
       });
-      btnEditar.addEventListener("click", () => preencherFormulario(f, true));
+      btnEditar.addEventListener("click", () => {
+        preencherFormulario(f, true);
+        tituloForm.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
 
       const btnExcluir = el("button", {
-        classe: "perigo secundario",
+        classe: "perigo secundario compacto",
         texto: "Excluir",
         attrs: { type: "button" },
       });
@@ -89,11 +104,11 @@ export function renderizarPlanilhas(container: HTMLElement, ctx: ContextoApp): v
         .map(([c, vals]) => `${CAMPOS[c as Campo] ?? c}: ${(vals ?? []).join(" | ")}`)
         .join("; ");
 
-      tabela.appendChild(
+      tbody.appendChild(
         el(
           "tr",
           {},
-          el("td", { texto: f.id }),
+          el("td", { classe: "mono", texto: f.id }),
           el("td", { texto: f.nome }),
           el("td", { texto: f.abas.length > 0 ? f.abas.join(", ") : "automática" }),
           el("td", { texto: f.linhaCabecalho ? `linha ${f.linhaCabecalho}` : "automático" }),
@@ -103,7 +118,7 @@ export function renderizarPlanilhas(container: HTMLElement, ctx: ContextoApp): v
       );
     }
   }
-  container.appendChild(tabela);
+  container.appendChild(envolverTabela(el("table", {}, thead, tbody)));
 
   const tituloForm = el("h2", { texto: "Cadastrar ou editar planilha" });
   container.appendChild(tituloForm);
@@ -163,6 +178,12 @@ export function renderizarPlanilhas(container: HTMLElement, ctx: ContextoApp): v
     tituloForm.textContent = "Cadastrar ou editar planilha";
   }
 
+  btnNova.addEventListener("click", () => {
+    limparFormulario();
+    tituloForm.scrollIntoView({ behavior: "smooth", block: "start" });
+    inpId.focus();
+  });
+
   const btnModelo = el("button", {
     classe: "secundario",
     texto: "Usar modelo CPAT",
@@ -192,8 +213,9 @@ export function renderizarPlanilhas(container: HTMLElement, ctx: ContextoApp): v
     el("label", {}, "Nome", inpNome),
     el("label", {}, "Abas (separadas por vírgula)", inpAbas),
     el("label", {}, "Linha do cabeçalho (vazio = automático)", inpCabecalho),
+    el("div", { classe: "separador-form", texto: "Mapeamento de colunas (sinônimos separados por |)" }),
     ...(Object.entries(CAMPOS) as Array<[Campo, string]>).map(([campo, rotulo]) =>
-      el("label", { classe: "campo-largo" }, `Colunas para ${rotulo} (separadas por |)`, inputsCampos[campo]),
+      el("label", { classe: "campo-largo" }, rotulo, inputsCampos[campo]),
     ),
   );
 

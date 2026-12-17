@@ -4,28 +4,87 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Central de Planilhas · CGPH</title>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/estilo.css">
 </head>
 <body>
-<header id="cabecalho" hidden>
-  <div class="barra">
-    <strong>Central de Planilhas</strong>
-    <nav id="navegacao">
-      <a href="#/" data-rota="buscar">Buscar</a>
-      <a href="#/comparar" data-rota="comparar">Comparar</a>
-      <a href="#/alteracoes" data-rota="alteracoes">Alterações</a>
-      <a href="#/enviar" data-rota="enviar">Enviar planilha</a>
-      <a href="#/coletas" data-rota="coletas">Coletas</a>
-      <a href="#/planilhas" data-rota="planilhas">Planilhas</a>
-    </nav>
-    <div class="barra-acoes">
-      <button type="button" id="btn-sair" class="botao secundario">Sair</button>
+<div class="teams-casca">
+  <header id="barra-topo" class="teams-topbar" hidden>
+    <div class="topbar-esquerda">
+      <button type="button" id="btn-menu" class="btn-icone mobile-only" aria-label="Abrir menu" aria-expanded="false">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+      <a href="#/" class="marca">
+        <span class="marca-sigla" aria-hidden="true">CP</span>
+        <span class="marca-nome">Central de Planilhas</span>
+        <span class="marca-tag">CGPH</span>
+      </a>
+    </div>
+
+    <form id="form-busca-global" class="topbar-busca" role="search">
+      <svg class="topbar-busca-icone" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input type="search" id="input-busca-global" placeholder="Pesquisar patrimônio, descrição, sala…" aria-label="Pesquisa rápida">
+      <kbd class="topbar-kbd" aria-hidden="true">/</kbd>
+    </form>
+
+    <div class="topbar-direita">
+      <span id="resumo-sidebar" class="topbar-status"></span>
+      <button type="button" id="btn-tema" class="btn-topo" title="Alternar tema claro/escuro">Escuro</button>
+      <button type="button" id="btn-sair" class="btn-topo">Sair</button>
+    </div>
+  </header>
+
+  <div id="fundo-menu" class="fundo-menu" hidden></div>
+
+  <div class="teams-corpo">
+    <aside id="cabecalho" class="teams-rail" hidden>
+      <nav id="navegacao" class="rail-nav" aria-label="Navegação principal">
+        <a href="#/" data-rota="buscar" title="Buscar patrimônio">
+          <span class="rail-icone">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </span>
+          <span class="rail-rotulo">Buscar</span>
+        </a>
+        <a href="#/comparar" data-rota="comparar" title="Comparar planilhas">
+          <span class="rail-icone">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h13l-3-3M17 17H4l3 3"/></svg>
+          </span>
+          <span class="rail-rotulo">Comparar</span>
+        </a>
+        <a href="#/alteracoes" data-rota="alteracoes" title="Histórico de alterações">
+          <span class="rail-icone">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg>
+          </span>
+          <span class="rail-rotulo">Alterações</span>
+        </a>
+
+        <div class="rail-divisor" aria-hidden="true"></div>
+
+        <a href="#/enviar" data-rota="enviar" title="Enviar nova planilha">
+          <span class="rail-icone">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>
+          </span>
+          <span class="rail-rotulo">Enviar</span>
+        </a>
+        <a href="#/coletas" data-rota="coletas" title="Histórico de coletas">
+          <span class="rail-icone">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.66 3.58 3 8 3s8-1.34 8-3V6"/><path d="M4 12v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>
+          </span>
+          <span class="rail-rotulo">Coletas</span>
+        </a>
+        <a href="#/planilhas" data-rota="planilhas" title="Configurar planilhas">
+          <span class="rail-icone">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>
+          </span>
+          <span class="rail-rotulo">Planilhas</span>
+        </a>
+      </nav>
+    </aside>
+
+    <div class="teams-palco">
+      <main id="conteudo" class="app-conteudo"></main>
     </div>
   </div>
-</header>
-<main id="conteudo"></main>
+</div>
 <script type="module" src="/main.js"></script>
 </body>
 </html>

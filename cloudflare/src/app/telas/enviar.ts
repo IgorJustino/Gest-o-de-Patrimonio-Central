@@ -12,9 +12,11 @@ import {
 } from "../../tipos.js";
 import { ErroApi } from "../api.js";
 import {
+  cabecalhoPagina,
   caixaAviso,
   caixaErro,
   el,
+  envolverTabela,
   formatarNumero,
   limparElemento,
 } from "../dom.js";
@@ -91,13 +93,43 @@ function lerNoWorker(
 }
 
 export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void {
-  container.appendChild(el("h1", { texto: "Enviar planilha" }));
+  container.appendChild(
+    cabecalhoPagina("Enviar planilha", {
+      subtitulo: "A leitura e a comparação ocorrem no navegador antes da publicação",
+    }),
+  );
 
   if (ctx.estado.fontes.length === 0) {
     container.appendChild(
       caixaAviso("Nenhuma planilha configurada. Cadastre uma fonte em Planilhas antes de enviar."),
     );
     return;
+  }
+
+  const passo1 = el(
+    "span",
+    { classe: "passo ativo" },
+    el("span", { classe: "passo-num", texto: "1" }),
+    "Selecionar arquivo",
+  );
+  const passo2 = el(
+    "span",
+    { classe: "passo" },
+    el("span", { classe: "passo-num", texto: "2" }),
+    "Conferir prévia",
+  );
+  const passo3 = el(
+    "span",
+    { classe: "passo" },
+    el("span", { classe: "passo-num", texto: "3" }),
+    "Publicar",
+  );
+  container.appendChild(el("div", { classe: "passos" }, passo1, passo2, passo3));
+
+  function definirEtapa(etapa: 1 | 2 | 3): void {
+    passo1.className = etapa === 1 ? "passo ativo" : "passo concluido";
+    passo2.className = etapa === 2 ? "passo ativo" : etapa > 2 ? "passo concluido" : "passo";
+    passo3.className = etapa === 3 ? "passo ativo" : "passo";
   }
 
   const selFonte = el("select") as HTMLSelectElement;
@@ -118,15 +150,20 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
     { classe: "zona-soltar" },
     el("p", { texto: "Arraste uma planilha (.xlsx, .xlsm ou .csv) para esta área ou clique para selecionar." }),
     el("button", {
-      classe: "secundario",
+      classe: "secundario compacto",
       texto: "Selecionar arquivo",
       attrs: { type: "button" },
     }),
   );
 
-  container.appendChild(el("label", {}, "Planilha (fonte)", selFonte));
-  container.appendChild(inputArquivo);
-  container.appendChild(zonaSoltar);
+  const painelEnvio = el(
+    "div",
+    { classe: "painel" },
+    el("label", {}, "Planilha de destino", selFonte),
+    inputArquivo,
+    zonaSoltar,
+  );
+  container.appendChild(painelEnvio);
 
   const areaStatus = el("div");
   const areaPrevia = el("div");
@@ -137,11 +174,13 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
     limparElemento(areaStatus);
     limparElemento(areaPrevia);
     inputArquivo.value = "";
+    definirEtapa(1);
   }
 
   async function processarArquivo(arquivo: File): Promise<void> {
     limparElemento(areaStatus);
     limparElemento(areaPrevia);
+    definirEtapa(1);
 
     const fonte = ctx.estado.fontes.find((f) => f.id === selFonte.value);
     if (!fonte) return;
@@ -164,13 +203,14 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
       limparElemento(areaStatus);
 
       if (fonte.atual && fonte.atual.impressao === impressao) {
-        areaStatus.appendChild(caixaAviso("Arquivo sem alteração desde a última coleta"));
+        areaStatus.appendChild(caixaAviso("Arquivo sem alteração desde a última coleta."));
         return;
       }
 
       const anterior = await resolverRetratoAnterior(fonte, ctx.retratos);
       const diferenca = compararRetrato(anterior, leitura);
 
+      definirEtapa(2);
       exibirPrevia({
         fonte,
         arquivo,
@@ -206,7 +246,7 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
       ),
     );
 
-    const cartoes = el("div", { classe: "cartoes" });
+    const faixaKpis = el("div", { classe: "faixa-kpis" });
     const resumo: Array<[string, number]> = [
       ["Itens", leitura.itens.length],
       ["Incluídos", diferenca.incluidos],
@@ -217,34 +257,39 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
       ["Vagos", leitura.vagos],
     ];
     for (const [rotulo, valor] of resumo) {
-      cartoes.appendChild(
+      faixaKpis.appendChild(
         el(
           "div",
-          { classe: "cartao" },
-          el("div", { classe: "suave", texto: rotulo }),
-          el("div", { classe: "valor", texto: formatarNumero(valor) }),
+          { classe: "kpi-item" },
+          el("div", { classe: "kpi-rotulo", texto: rotulo }),
+          el("div", { classe: "kpi-valor", texto: formatarNumero(valor) }),
         ),
       );
     }
-    areaPrevia.appendChild(cartoes);
+    areaPrevia.appendChild(faixaKpis);
 
     areaPrevia.appendChild(el("h3", { texto: "Mapeamento de colunas" }));
-    const tabMapa = el(
-      "table",
-      {},
-      el("tr", {}, el("th", { texto: "Campo" }), el("th", { texto: "Coluna na planilha" })),
-    );
+    const tbMapa = el("tbody");
     for (const [campo, rotulo] of Object.entries(CAMPOS) as Array<[Campo, string]>) {
-      tabMapa.appendChild(
+      tbMapa.appendChild(
         el(
           "tr",
           {},
-          el("td", { texto: rotulo }),
+          el("th", { attrs: { scope: "row" }, texto: rotulo }),
           el("td", { texto: leitura.mapa[campo] ?? "—" }),
         ),
       );
     }
-    areaPrevia.appendChild(tabMapa);
+    areaPrevia.appendChild(
+      envolverTabela(
+        el(
+          "table",
+          {},
+          el("thead", {}, el("tr", {}, el("th", { texto: "Campo" }), el("th", { texto: "Coluna na planilha" }))),
+          tbMapa,
+        ),
+      ),
+    );
 
     for (const aviso of diferenca.avisos) {
       areaPrevia.appendChild(caixaAviso(aviso));
@@ -264,7 +309,6 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
       areaPrevia.appendChild(caixa);
     }
 
-    // Amostras (até 20 de cada tipo)
     const incluidos = diferenca.alteracoes.filter((a) => a.tipo === "incluido").slice(0, MAX_AMOSTRA);
     const removidos = diferenca.alteracoes.filter((a) => a.tipo === "removido").slice(0, MAX_AMOSTRA);
     const alterados = diferenca.alteracoes.filter((a) => a.tipo === "alterado").slice(0, MAX_AMOSTRA);
@@ -287,32 +331,47 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
 
     if (alterados.length > 0) {
       const det = el("details", {}, el("summary", { texto: `Amostra de alterados (${alterados.length})` }));
-      const tab = el(
-        "table",
-        {},
-        el(
-          "tr",
-          {},
-          el("th", { texto: "Patrimônio" }),
-          el("th", { texto: "Coluna" }),
-          el("th", { texto: "Antes → depois" }),
-        ),
-      );
+      const tbAlt = el("tbody");
       for (const a of alterados) {
         const cel = el("td");
         cel.appendChild(el("del", { texto: a.antes ?? "" }));
         cel.appendChild(document.createTextNode(" → "));
         cel.appendChild(el("ins", { texto: a.depois ?? "" }));
-        tab.appendChild(
-          el("tr", {}, el("td", { texto: a.chave }), el("td", { texto: a.campo ?? "" }), cel),
+        tbAlt.appendChild(
+          el(
+            "tr",
+            {},
+            el("td", { classe: "mono", texto: a.chave }),
+            el("td", { texto: a.campo ?? "" }),
+            cel,
+          ),
         );
       }
-      det.appendChild(tab);
+      det.appendChild(
+        envolverTabela(
+          el(
+            "table",
+            {},
+            el(
+              "thead",
+              {},
+              el(
+                "tr",
+                {},
+                el("th", { texto: "Patrimônio" }),
+                el("th", { texto: "Coluna" }),
+                el("th", { texto: "Antes → depois" }),
+              ),
+            ),
+            tbAlt,
+          ),
+        ),
+      );
       areaPrevia.appendChild(det);
     }
 
     const btnPublicar = el("button", {
-      texto: "Publicar",
+      texto: "Publicar coleta",
       attrs: { type: "button" },
     }) as HTMLButtonElement;
     const btnCancelar = el("button", {
@@ -331,6 +390,7 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
     btnCancelar.addEventListener("click", limparPrevia);
 
     btnPublicar.addEventListener("click", async () => {
+      definirEtapa(3);
       btnPublicar.disabled = true;
       btnCancelar.disabled = true;
       limparElemento(areaStatus);
@@ -358,6 +418,7 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
         await ctx.recarregarEstado();
         ctx.irPara("#/coletas");
       } catch (erro) {
+        definirEtapa(2);
         limparElemento(areaStatus);
         if (erro instanceof ErroApi && erro.status === 409) {
           try {

@@ -1,9 +1,11 @@
 import type { TipoAlteracao } from "../../tipos.js";
 import { exportarAlteracoes, listarAlteracoes } from "../api.js";
 import {
+  cabecalhoPagina,
   caixaAviso,
   criarPaginacao,
   el,
+  envolverTabela,
   formatarData,
   limparElemento,
 } from "../dom.js";
@@ -23,10 +25,14 @@ export async function renderizarAlteracoes(
   ctx: ContextoApp,
   inicial: FiltroInicialAlteracoes = {},
 ): Promise<void> {
-  container.appendChild(el("h1", { texto: "Alterações entre coletas" }));
+  container.appendChild(
+    cabecalhoPagina("Alterações entre coletas", {
+      subtitulo: "Registro de inclusões, retiradas e mudanças de campos entre publicações",
+    }),
+  );
 
   const selFonte = el("select") as HTMLSelectElement;
-  selFonte.appendChild(el("option", { texto: "Todas", attrs: { value: "" } }));
+  selFonte.appendChild(el("option", { texto: "Todas as planilhas", attrs: { value: "" } }));
   for (const f of ctx.estado.fontes) {
     const opt = el("option", { texto: f.nome, attrs: { value: f.id } }) as HTMLOptionElement;
     if (f.id === inicial.fonte) opt.selected = true;
@@ -36,7 +42,7 @@ export async function renderizarAlteracoes(
   const selTipo = el(
     "select",
     {},
-    el("option", { texto: "Todos", attrs: { value: "" } }),
+    el("option", { texto: "Todos os tipos", attrs: { value: "" } }),
     el("option", { texto: "Incluídos", attrs: { value: "incluido" } }),
     el("option", { texto: "Retirados", attrs: { value: "removido" } }),
     el("option", { texto: "Alterados", attrs: { value: "alterado" } }),
@@ -46,13 +52,14 @@ export async function renderizarAlteracoes(
   let coletaId: number | null = inicial.coleta ?? null;
   let paginaAtual = inicial.pagina ?? 1;
 
-  const badgeColeta = el("span", { classe: "suave" });
+  const badgeColeta = el("span");
   function atualizarBadgeColeta(): void {
     limparElemento(badgeColeta);
     if (coletaId) {
-      badgeColeta.appendChild(document.createTextNode(`Coleta nº ${coletaId} · `));
+      const pilula = el("span", { classe: "pilula-filtro" });
+      pilula.appendChild(document.createTextNode(`Coleta #${coletaId}`));
       const linkTodas = el("a", {
-        texto: "ver todas",
+        texto: "× limpar",
         attrs: { href: linkAlteracoes({ fonte: selFonte.value, tipo: selTipo.value }) },
       });
       linkTodas.addEventListener("click", (e) => {
@@ -62,14 +69,15 @@ export async function renderizarAlteracoes(
         atualizarBadgeColeta();
         void carregar();
       });
-      badgeColeta.appendChild(linkTodas);
+      pilula.appendChild(linkTodas);
+      badgeColeta.appendChild(pilula);
     }
   }
   atualizarBadgeColeta();
 
   const form = el(
     "form",
-    { classe: "linha" },
+    { classe: "barra-filtros" },
     el("label", {}, "Planilha", selFonte),
     el("label", {}, "Tipo", selTipo),
     badgeColeta,
@@ -133,8 +141,8 @@ export async function renderizarAlteracoes(
         }),
       );
 
-      const tabela = el(
-        "table",
+      const thead = el(
+        "thead",
         {},
         el(
           "tr",
@@ -147,9 +155,10 @@ export async function renderizarAlteracoes(
           el("th", { texto: "Antes → depois" }),
         ),
       );
+      const tbody = el("tbody");
 
       if (resp.alteracoes.length === 0) {
-        tabela.appendChild(
+        tbody.appendChild(
           el(
             "tr",
             {},
@@ -168,18 +177,29 @@ export async function renderizarAlteracoes(
             celDiff.appendChild(document.createTextNode(" → "));
             celDiff.appendChild(el("ins", { texto: r.depois ?? "" }));
           }
-          tabela.appendChild(
+          tbody.appendChild(
             el(
               "tr",
               {},
-              el("td", { texto: formatarData(r.concluidaEm ?? r.criadaEm) }),
-              el("td", { texto: ctx.nomesFontes.get(r.fonte) ?? r.fonte }),
+              el("td", { classe: "cel-data", texto: formatarData(r.concluidaEm ?? r.criadaEm) }),
               el(
                 "td",
                 {},
-                el("a", { texto: r.chave, attrs: { href: linkPatrimonio(r.busca) } }),
+                el("span", {
+                  classe: "etiqueta-fonte",
+                  texto: ctx.nomesFontes.get(r.fonte) ?? r.fonte,
+                }),
               ),
-              el("td", { classe: r.tipo, texto: r.tipo }),
+              el(
+                "td",
+                {},
+                el("a", {
+                  classe: "mono",
+                  texto: r.chave,
+                  attrs: { href: linkPatrimonio(r.busca) },
+                }),
+              ),
+              el("td", {}, el("span", { classe: `etiqueta ${r.tipo}`, texto: r.tipo })),
               el("td", { texto: r.campo ?? "" }),
               celDiff,
             ),
@@ -187,7 +207,7 @@ export async function renderizarAlteracoes(
         }
       }
 
-      areaResultado.appendChild(tabela);
+      areaResultado.appendChild(envolverTabela(el("table", {}, thead, tbody)));
     } catch (erro) {
       limparElemento(areaResultado);
       ctx.tratarErro(erro, areaResultado);

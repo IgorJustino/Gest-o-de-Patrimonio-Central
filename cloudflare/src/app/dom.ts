@@ -48,6 +48,25 @@ export function caixaErro(texto: string): HTMLElement {
   return el("div", { classe: "erro-caixa", texto });
 }
 
+export function cabecalhoPagina(
+  titulo: string,
+  opcoes: { subtitulo?: string; acoes?: HTMLElement[] } = {},
+): HTMLElement {
+  const esquerda = el("div", { classe: "cabecalho-pagina-texto" }, el("h1", { texto: titulo }));
+  if (opcoes.subtitulo) {
+    esquerda.appendChild(el("p", { classe: "suave", texto: opcoes.subtitulo }));
+  }
+  const cab = el("div", { classe: "cabecalho-pagina" }, esquerda);
+  if (opcoes.acoes && opcoes.acoes.length > 0) {
+    cab.appendChild(el("div", { classe: "cabecalho-pagina-acoes" }, ...opcoes.acoes));
+  }
+  return cab;
+}
+
+export function envolverTabela(tabela: HTMLTableElement): HTMLElement {
+  return el("div", { classe: "tabela-env" }, tabela);
+}
+
 export function etiquetaSituacao(valor: string): HTMLElement {
   const texto = valor.trim();
   if (!texto) {
@@ -105,42 +124,47 @@ export function criarPaginacao(opcoes: {
 }): HTMLElement {
   const { pagina, totalPaginas, total, aoMudarPagina, aoExportar } = opcoes;
   const barra = el("div", { classe: "paginacao" });
-  barra.appendChild(
-    el("span", {
-      classe: "suave",
-      texto: `${formatarNumero(total)} resultado(s) · página ${pagina} de ${totalPaginas}`,
-    }),
+
+  const info = el(
+    "span",
+    { classe: "paginacao-info" },
+    el("strong", { texto: formatarNumero(total) }),
+    ` ${total === 1 ? "resultado" : "resultados"} · página ${pagina} de ${totalPaginas}`,
   );
+  barra.appendChild(info);
+
+  const controles = el("div", { classe: "paginacao-controles" });
 
   if (pagina > 1) {
     const btnAnt = el("button", {
-      classe: "secundario",
-      texto: "← anterior",
+      classe: "secundario compacto",
+      texto: "← Anterior",
       attrs: { type: "button" },
     });
     btnAnt.addEventListener("click", () => aoMudarPagina(pagina - 1));
-    barra.appendChild(btnAnt);
+    controles.appendChild(btnAnt);
   }
 
   if (pagina < totalPaginas) {
     const btnProx = el("button", {
-      classe: "secundario",
-      texto: "próxima →",
+      classe: "secundario compacto",
+      texto: "Próxima →",
       attrs: { type: "button" },
     });
     btnProx.addEventListener("click", () => aoMudarPagina(pagina + 1));
-    barra.appendChild(btnProx);
+    controles.appendChild(btnProx);
   }
 
   if (total > 0 && aoExportar) {
     const btnExp = el("button", {
-      classe: "secundario",
+      classe: "secundario compacto",
       texto: "Exportar Excel",
       attrs: { type: "button" },
     });
     btnExp.addEventListener("click", aoExportar);
-    barra.appendChild(btnExp);
+    controles.appendChild(btnExp);
   }
 
+  barra.appendChild(controles);
   return barra;
 }

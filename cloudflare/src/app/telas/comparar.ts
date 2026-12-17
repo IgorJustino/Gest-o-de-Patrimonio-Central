@@ -775,7 +775,7 @@ export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): vo
         const grupo = el("div", { classe: "cmp-botoes-acoes" });
         if (incluirExportar && total > 0) {
           const btnExp = el("button", {
-            classe: "secundario",
+            classe: "secundario compacto",
             texto: "Exportar Excel",
             attrs: { type: "button" },
           });
@@ -784,8 +784,8 @@ export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): vo
         }
         if (paginaAtual > 1) {
           const btnAnt = el("button", {
-            classe: "secundario",
-            texto: "Página anterior",
+            classe: "secundario compacto",
+            texto: "← Anterior",
             attrs: { type: "button" },
           });
           btnAnt.addEventListener("click", () => {
@@ -796,8 +796,8 @@ export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): vo
         }
         if (paginaAtual < totalPaginas) {
           const btnProx = el("button", {
-            classe: "secundario",
-            texto: "Próxima página",
+            classe: "secundario compacto",
+            texto: "Próxima →",
             attrs: { type: "button" },
           });
           btnProx.addEventListener("click", () => {
@@ -866,7 +866,11 @@ export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): vo
             el(
               "th",
               { attrs: { scope: "row" } },
-              el("a", { texto: lin.patrimonio, attrs: { href: linkPatrimonio(lin.busca) } }),
+              el("a", {
+                classe: "mono",
+                texto: lin.patrimonio,
+                attrs: { href: linkPatrimonio(lin.busca) },
+              }),
             ),
             celItem,
           );

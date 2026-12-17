@@ -1,7 +1,9 @@
 import { listarColetas } from "../api.js";
 import {
+  cabecalhoPagina,
   criarPaginacao,
   el,
+  envolverTabela,
   formatarData,
   formatarNumero,
   limparElemento,
@@ -12,46 +14,66 @@ import type { ContextoApp } from "./comum.js";
 const POR_PAGINA = 50;
 
 export async function renderizarColetas(container: HTMLElement, ctx: ContextoApp): Promise<void> {
-  container.appendChild(el("h1", { texto: "Coletas" }));
+  const btnEnviar = el("a", {
+    classe: "botao compacto",
+    texto: "Enviar planilha",
+    attrs: { href: "#/enviar" },
+  });
 
-  container.appendChild(el("h2", { texto: "Planilhas configuradas" }));
-  const tabFontes = el(
-    "table",
-    {},
-    el(
-      "tr",
-      {},
-      el("th", { texto: "Planilha" }),
-      el("th", { classe: "num", texto: "Itens" }),
-      el("th", { texto: "Última coleta com dados" }),
-    ),
+  container.appendChild(
+    cabecalhoPagina("Coletas", {
+      subtitulo: "Situação atual das fontes e histórico de publicações",
+      acoes: [btnEnviar],
+    }),
   );
+
+  const tbFontes = el("tbody");
   for (const f of ctx.estado.fontes) {
-    tabFontes.appendChild(
+    tbFontes.appendChild(
       el(
         "tr",
         {},
-        el("td", {}, `${f.nome} `, el("span", { classe: "suave", texto: `(${f.id})` })),
-        el("td", { classe: "num", texto: f.atual ? formatarNumero(f.atual.linhas) : "0" }),
+        el("td", {}, `${f.nome} `, el("span", { classe: "mono suave", texto: `(${f.id})` })),
+        el("td", { classe: "num mono", texto: f.atual ? formatarNumero(f.atual.linhas) : "0" }),
         el("td", {
+          classe: "cel-data",
           texto: f.atual ? formatarData(f.atual.concluidaEm ?? f.atual.criadaEm) : "—",
         }),
       ),
     );
   }
-  container.appendChild(tabFontes);
+  container.appendChild(
+    envolverTabela(
+      el(
+        "table",
+        {},
+        el(
+          "thead",
+          {},
+          el(
+            "tr",
+            {},
+            el("th", { texto: "Planilha" }),
+            el("th", { classe: "num", texto: "Itens" }),
+            el("th", { texto: "Última coleta com dados" }),
+          ),
+        ),
+        tbFontes,
+      ),
+    ),
+  );
 
   container.appendChild(el("h2", { texto: "Histórico" }));
 
   const selFonte = el("select") as HTMLSelectElement;
-  selFonte.appendChild(el("option", { texto: "Todas", attrs: { value: "" } }));
+  selFonte.appendChild(el("option", { texto: "Todas as planilhas", attrs: { value: "" } }));
   for (const f of ctx.estado.fontes) {
     selFonte.appendChild(el("option", { texto: f.nome, attrs: { value: f.id } }));
   }
 
   const form = el(
     "form",
-    { classe: "linha" },
+    { classe: "barra-filtros" },
     el("label", {}, "Planilha", selFonte),
     el("button", { texto: "Filtrar", attrs: { type: "submit" } }),
   );
@@ -92,8 +114,8 @@ export async function renderizarColetas(container: HTMLElement, ctx: ContextoApp
           );
         }
 
-        const tab = el(
-          "table",
+        const thead = el(
+          "thead",
           {},
           el(
             "tr",
@@ -109,9 +131,10 @@ export async function renderizarColetas(container: HTMLElement, ctx: ContextoApp
             el("th", { texto: "Observações" }),
           ),
         );
+        const tbody = el("tbody");
 
         if (fatia.length === 0) {
-          tab.appendChild(
+          tbody.appendChild(
             el(
               "tr",
               {},
@@ -129,45 +152,52 @@ export async function renderizarColetas(container: HTMLElement, ctx: ContextoApp
             const celInc = temLinks
               ? el(
                   "td",
-                  { classe: "num" },
+                  { classe: "num mono" },
                   el("a", {
                     texto: String(c.incluidos),
                     attrs: { href: linkAlteracoes({ coleta: c.id, tipo: "incluido" }) },
                   }),
                 )
-              : el("td", { classe: "num", texto: String(c.incluidos) });
+              : el("td", { classe: "num mono", texto: String(c.incluidos) });
 
             const celRem = temLinks
               ? el(
                   "td",
-                  { classe: "num" },
+                  { classe: "num mono" },
                   el("a", {
                     texto: String(c.removidos),
                     attrs: { href: linkAlteracoes({ coleta: c.id, tipo: "removido" }) },
                   }),
                 )
-              : el("td", { classe: "num", texto: String(c.removidos) });
+              : el("td", { classe: "num mono", texto: String(c.removidos) });
 
             const celAlt = temLinks
               ? el(
                   "td",
-                  { classe: "num" },
+                  { classe: "num mono" },
                   el("a", {
                     texto: String(c.alterados),
                     attrs: { href: linkAlteracoes({ coleta: c.id, tipo: "alterado" }) },
                   }),
                 )
-              : el("td", { classe: "num", texto: String(c.alterados) });
+              : el("td", { classe: "num mono", texto: String(c.alterados) });
 
-            tab.appendChild(
+            tbody.appendChild(
               el(
                 "tr",
                 {},
-                el("td", { texto: formatarData(c.concluidaEm ?? c.criadaEm) }),
-                el("td", { texto: ctx.nomesFontes.get(c.fonte) ?? c.fonte }),
+                el("td", { classe: "cel-data", texto: formatarData(c.concluidaEm ?? c.criadaEm) }),
+                el(
+                  "td",
+                  {},
+                  el("span", {
+                    classe: "etiqueta-fonte",
+                    texto: ctx.nomesFontes.get(c.fonte) ?? c.fonte,
+                  }),
+                ),
                 el("td", { classe: "suave", texto: c.arquivoNome }),
                 el("td", {}, el("span", { classe: `etiqueta ${c.situacao}`, texto: c.situacao })),
-                el("td", { classe: "num", texto: formatarNumero(c.linhas) }),
+                el("td", { classe: "num mono", texto: formatarNumero(c.linhas) }),
                 celInc,
                 celRem,
                 celAlt,
@@ -176,7 +206,7 @@ export async function renderizarColetas(container: HTMLElement, ctx: ContextoApp
             );
           }
         }
-        areaHist.appendChild(tab);
+        areaHist.appendChild(envolverTabela(el("table", {}, thead, tbody)));
       }
 
       desenharPagina();

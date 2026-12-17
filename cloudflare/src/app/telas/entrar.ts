@@ -7,7 +7,19 @@ export function renderizarEntrar(
   aoEntrar: () => Promise<void>,
 ): void {
   const cartao = el("div", { classe: "cartao-login" });
-  cartao.appendChild(el("h1", { texto: "Entrar" }));
+
+  const cab = el(
+    "div",
+    { classe: "login-cabecalho" },
+    el("span", { classe: "marca-sigla", texto: "CP", attrs: { "aria-hidden": "true" } }),
+    el(
+      "div",
+      {},
+      el("h1", { texto: "Central de Planilhas" }),
+      el("p", { texto: "CGPH · Acesso ao acervo patrimonial" }),
+    ),
+  );
+  cartao.appendChild(cab);
 
   const areaErro = el("div");
   cartao.appendChild(areaErro);
@@ -17,6 +29,7 @@ export function renderizarEntrar(
       type: "password",
       name: "senha",
       autocomplete: "current-password",
+      placeholder: "Digite a senha de acesso",
       required: "required",
       autofocus: "autofocus",
     },

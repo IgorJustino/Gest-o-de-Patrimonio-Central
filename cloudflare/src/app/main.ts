@@ -1,6 +1,6 @@
 import type { Estado } from "../tipos.js";
 import { obterEstado, sair } from "./api.js";
-import { caixaErro, limparElemento } from "./dom.js";
+import { caixaErro, formatarNumero, limparElemento } from "./dom.js";
 import { GerenciadorRetratos } from "./retratos.js";
 import { analisarHash, type NomeTela } from "./rotas.js";
 import { renderizarAlteracoes } from "./telas/alteracoes.js";
@@ -17,13 +17,59 @@ import { renderizarEnviar } from "./telas/enviar.js";
 import { renderizarPatrimonio } from "./telas/patrimonio.js";
 import { renderizarPlanilhas } from "./telas/planilhas.js";
 
+const CHAVE_TEMA = "central-tema";
+
+const barraTopo = document.getElementById("barra-topo") as HTMLElement;
 const cabecalho = document.getElementById("cabecalho") as HTMLElement;
+const fundoMenu = document.getElementById("fundo-menu") as HTMLElement;
+const btnMenu = document.getElementById("btn-menu") as HTMLButtonElement;
 const navegacao = document.getElementById("navegacao") as HTMLElement;
+const resumoSidebar = document.getElementById("resumo-sidebar") as HTMLElement;
 const conteudo = document.getElementById("conteudo") as HTMLElement;
 const btnSair = document.getElementById("btn-sair") as HTMLButtonElement;
+const btnTema = document.getElementById("btn-tema") as HTMLButtonElement;
+const formBuscaGlobal = document.getElementById("form-busca-global") as HTMLFormElement;
+const inputBuscaGlobal = document.getElementById("input-busca-global") as HTMLInputElement;
 
 const retratos = new GerenciadorRetratos();
 let estadoAtual: Estado | null = null;
+let buscaPendente: string | undefined;
+
+function aplicarTema(tema: "claro" | "escuro"): void {
+  document.documentElement.dataset.tema = tema;
+  btnTema.textContent = tema === "escuro" ? "Claro" : "Escuro";
+  try {
+    window.localStorage.setItem(CHAVE_TEMA, tema);
+  } catch {
+    // Ignora caso localStorage esteja indisponível.
+  }
+}
+
+function inicializarTema(): void {
+  let salvo: string | null = null;
+  try {
+    salvo = window.localStorage.getItem(CHAVE_TEMA);
+  } catch {
+    salvo = null;
+  }
+  aplicarTema(salvo === "escuro" ? "escuro" : "claro");
+}
+
+function definirMenuAberto(aberto: boolean): void {
+  cabecalho.classList.toggle("aberta", aberto);
+  fundoMenu.hidden = !aberto;
+  btnMenu.setAttribute("aria-expanded", String(aberto));
+}
+
+function atualizarResumoSidebar(estado: Estado | null): void {
+  if (!estado) {
+    resumoSidebar.textContent = "";
+    return;
+  }
+  const totalFontes = estado.fontes.length;
+  const totalItens = estado.fontes.reduce((acc, f) => acc + (f.atual?.linhas ?? 0), 0);
+  resumoSidebar.textContent = `${totalFontes} ${totalFontes === 1 ? "planilha" : "planilhas"} · ${formatarNumero(totalItens)} itens`;
+}
 
 function atualizarNavegacao(tela: NomeTela): void {
   const ativa = tela === "patrimonio" ? "buscar" : tela;
@@ -32,10 +78,20 @@ function atualizarNavegacao(tela: NomeTela): void {
   }
 }
 
+function mostrarCasca(visivel: boolean): void {
+  barraTopo.hidden = !visivel;
+  cabecalho.hidden = !visivel;
+  document.body.classList.toggle("modo-login", !visivel);
+  if (!visivel) {
+    definirMenuAberto(false);
+  }
+}
+
 async function recarregarEstado(): Promise<void> {
   const estado = await obterEstado();
   await retratos.carregarParaEstado(estado);
   estadoAtual = estado;
+  atualizarResumoSidebar(estado);
 }
 
 function irPara(hash: string): void {
@@ -50,6 +106,7 @@ function tratarErro(erro: unknown, container: HTMLElement): void {
   if (ehErroNaoAutorizado(erro)) {
     estadoAtual = null;
     retratos.limpar();
+    atualizarResumoSidebar(null);
     irPara("#/entrar");
     return;
   }
@@ -77,10 +134,11 @@ function criarContexto(): ContextoApp {
 
 async function renderizarRota(): Promise<void> {
   const rota = analisarHash(window.location.hash);
+  definirMenuAberto(false);
   limparElemento(conteudo);
 
   if (rota.tela === "entrar") {
-    cabecalho.hidden = true;
+    mostrarCasca(false);
     renderizarEntrar(conteudo, async () => {
       await recarregarEstado();
       irPara("#/");
@@ -96,20 +154,23 @@ async function renderizarRota(): Promise<void> {
         irPara("#/entrar");
         return;
       }
-      cabecalho.hidden = false;
+      mostrarCasca(true);
       conteudo.appendChild(caixaErro(extrairMensagemErro(erro)));
       return;
     }
   }
 
-  cabecalho.hidden = false;
+  mostrarCasca(true);
   atualizarNavegacao(rota.tela);
   const ctx = criarContexto();
 
   switch (rota.tela) {
-    case "buscar":
-      renderizarBuscar(conteudo, ctx);
+    case "buscar": {
+      const inicial = buscaPendente;
+      buscaPendente = undefined;
+      renderizarBuscar(conteudo, ctx, inicial);
       break;
+    }
     case "patrimonio":
       await renderizarPatrimonio(conteudo, ctx, rota.busca);
       break;
@@ -131,12 +192,47 @@ async function renderizarRota(): Promise<void> {
   }
 }
 
+formBuscaGlobal.addEventListener("submit", (e) => {
+  e.preventDefault();
+  buscaPendente = inputBuscaGlobal.value;
+  irPara("#/");
+});
+
+window.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+  const alvo = e.target as HTMLElement | null;
+  if (
+    alvo &&
+    (alvo.tagName === "INPUT" || alvo.tagName === "TEXTAREA" || alvo.tagName === "SELECT" || alvo.isContentEditable)
+  ) {
+    return;
+  }
+  if (!barraTopo.hidden) {
+    e.preventDefault();
+    inputBuscaGlobal.focus();
+    inputBuscaGlobal.select();
+  }
+});
+
+btnTema.addEventListener("click", () => {
+  const atual = document.documentElement.dataset.tema === "escuro" ? "escuro" : "claro";
+  aplicarTema(atual === "escuro" ? "claro" : "escuro");
+});
+
+btnMenu.addEventListener("click", () => {
+  definirMenuAberto(!cabecalho.classList.contains("aberta"));
+});
+
+fundoMenu.addEventListener("click", () => definirMenuAberto(false));
+
 btnSair.addEventListener("click", async () => {
   try {
     await sair();
   } finally {
     estadoAtual = null;
     retratos.limpar();
+    atualizarResumoSidebar(null);
+    inputBuscaGlobal.value = "";
     irPara("#/entrar");
   }
 });
@@ -145,4 +241,5 @@ window.addEventListener("hashchange", () => {
   void renderizarRota();
 });
 
+inicializarTema();
 void renderizarRota();

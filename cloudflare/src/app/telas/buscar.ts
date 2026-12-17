@@ -1,8 +1,10 @@
 import { buscar } from "../../nucleo/consulta.js";
 import {
+  cabecalhoPagina,
   caixaAviso,
   criarPaginacao,
   el,
+  envolverTabela,
   etiquetaSituacao,
   formatarData,
   formatarNumero,
@@ -14,32 +16,21 @@ import type { ContextoApp } from "./comum.js";
 
 const POR_PAGINA = 50;
 
-export function renderizarBuscar(container: HTMLElement, ctx: ContextoApp): void {
-  const cartoes = el("div", { classe: "cartoes" });
-  for (const fonte of ctx.estado.fontes) {
-    const cartao = el("div", { classe: "cartao" });
-    cartao.appendChild(el("div", { classe: "suave", texto: fonte.nome }));
-    cartao.appendChild(
-      el("div", {
-        classe: "valor",
-        texto: fonte.atual ? formatarNumero(fonte.atual.linhas) : "0",
-      }),
-    );
-    const rodape = el("div", { classe: "suave" });
-    if (fonte.atual) {
-      rodape.appendChild(el("span", { classe: "etiqueta ok", texto: "ok" }));
-      rodape.appendChild(
-        document.createTextNode(
-          ` ${formatarData(fonte.atual.concluidaEm ?? fonte.atual.criadaEm)}`,
-        ),
-      );
-    } else {
-      rodape.textContent = "nunca coletada";
-    }
-    cartao.appendChild(rodape);
-    cartoes.appendChild(cartao);
-  }
-  container.appendChild(cartoes);
+export function renderizarBuscar(
+  container: HTMLElement,
+  ctx: ContextoApp,
+  textoInicial?: string,
+): void {
+  const totalGeral = ctx.estado.fontes.reduce((acc, f) => acc + (f.atual?.linhas ?? 0), 0);
+
+  container.appendChild(
+    cabecalhoPagina("Buscar patrimônio", {
+      subtitulo:
+        ctx.estado.fontes.length > 0
+          ? `${formatarNumero(totalGeral)} itens em ${ctx.estado.fontes.length} ${ctx.estado.fontes.length === 1 ? "planilha" : "planilhas"} · desconsidera acentos, usa aspas para busca exata`
+          : "Pesquisa unificada em todas as colunas das planilhas coletadas",
+    }),
+  );
 
   if (ctx.estado.fontes.length === 0) {
     container.appendChild(
@@ -47,41 +38,101 @@ export function renderizarBuscar(container: HTMLElement, ctx: ContextoApp): void
     );
   }
 
-  let textoAtual = "";
+  let textoAtual = textoInicial ?? "";
   let fonteAtual = "";
   let paginaAtual = 1;
+
+  const chipsPorFonte = new Map<string, HTMLButtonElement>();
+  const faixaFontes = el("div", { classe: "faixa-fontes" });
+
+  function sincronizarChips(): void {
+    for (const [id, btn] of chipsPorFonte) {
+      btn.classList.toggle("ativo", id === fonteAtual);
+    }
+  }
+
+  if (ctx.estado.fontes.length > 0) {
+    const chipTodas = el(
+      "button",
+      {
+        classe: "chip-fonte ativo",
+        attrs: { type: "button" },
+      },
+      el("span", { texto: "Todas" }),
+      el("span", { classe: "chip-contagem", texto: formatarNumero(totalGeral) }),
+    ) as HTMLButtonElement;
+    chipTodas.addEventListener("click", () => {
+      fonteAtual = "";
+      selectFonte.value = "";
+      paginaAtual = 1;
+      sincronizarChips();
+      atualizarResultados();
+    });
+    chipsPorFonte.set("", chipTodas);
+    faixaFontes.appendChild(chipTodas);
+
+    for (const fonte of ctx.estado.fontes) {
+      const temColeta = fonte.atual !== null;
+      const chip = el(
+        "button",
+        {
+          classe: "chip-fonte",
+          attrs: {
+            type: "button",
+            title: temColeta
+              ? `Última coleta: ${formatarData(fonte.atual!.concluidaEm ?? fonte.atual!.criadaEm)}`
+              : "Nunca coletada",
+          },
+        },
+        el("span", { classe: temColeta ? "chip-ponto" : "chip-ponto sem-coleta" }),
+        el("span", { texto: fonte.nome }),
+        el("span", {
+          classe: "chip-contagem",
+          texto: temColeta ? formatarNumero(fonte.atual!.linhas) : "0",
+        }),
+        temColeta
+          ? el("span", {
+              classe: "chip-data",
+              texto: formatarData(fonte.atual!.concluidaEm ?? fonte.atual!.criadaEm),
+            })
+          : el("span", { classe: "chip-data", texto: "sem coleta" }),
+      ) as HTMLButtonElement;
+      chip.addEventListener("click", () => {
+        fonteAtual = fonte.id;
+        selectFonte.value = fonte.id;
+        paginaAtual = 1;
+        sincronizarChips();
+        atualizarResultados();
+      });
+      chipsPorFonte.set(fonte.id, chip);
+      faixaFontes.appendChild(chip);
+    }
+    container.appendChild(faixaFontes);
+  }
 
   const inputBusca = el("input", {
     attrs: {
       type: "search",
-      placeholder: 'ex.: 123456 · cadeira anexo · "sala 301"',
+      placeholder: 'Número, descrição, local, unidade… ex.: 123456 · cadeira anexo · "sala 301"',
       autofocus: "autofocus",
     },
   }) as HTMLInputElement;
+  inputBusca.value = textoAtual;
 
   const selectFonte = el("select") as HTMLSelectElement;
-  selectFonte.appendChild(el("option", { texto: "Todas", attrs: { value: "" } }));
+  selectFonte.appendChild(el("option", { texto: "Todas as planilhas", attrs: { value: "" } }));
   for (const f of ctx.estado.fontes) {
     selectFonte.appendChild(el("option", { texto: f.nome, attrs: { value: f.id } }));
   }
 
   const form = el(
     "form",
-    { classe: "linha" },
-    el("label", {}, "Buscar (número, descrição, local, unidade…)", inputBusca),
+    { classe: "barra-filtros" },
+    el("label", { classe: "campo-crescer" }, "Pesquisar", inputBusca),
     el("label", {}, "Planilha", selectFonte),
     el("button", { texto: "Buscar", attrs: { type: "submit" } }),
   );
-
   container.appendChild(form);
-  container.appendChild(
-    el("p", {
-      classe: "suave",
-      texto:
-        "A busca desconsidera acentos e maiúsculas e procura em todas as colunas. " +
-        "Vários termos são combinados (todos devem aparecer); use aspas para expressões exatas.",
-    }),
-  );
 
   const areaResultado = el("div");
   container.appendChild(areaResultado);
@@ -128,21 +179,24 @@ export function renderizarBuscar(container: HTMLElement, ctx: ContextoApp): void
       }),
     );
 
-    const tabela = el("table");
-    const cabecalho = el(
-      "tr",
+    const thead = el(
+      "thead",
       {},
-      el("th", { texto: "Patrimônio" }),
-      el("th", { texto: "Planilha" }),
-      el("th", { texto: "Descrição" }),
-      el("th", { texto: "Localização" }),
-      el("th", { texto: "Unidade" }),
-      el("th", { texto: "Situação" }),
+      el(
+        "tr",
+        {},
+        el("th", { texto: "Patrimônio" }),
+        el("th", { texto: "Planilha" }),
+        el("th", { texto: "Descrição" }),
+        el("th", { texto: "Localização" }),
+        el("th", { texto: "Unidade" }),
+        el("th", { texto: "Situação" }),
+      ),
     );
-    tabela.appendChild(cabecalho);
 
+    const tbody = el("tbody");
     if (resultado.itens.length === 0) {
-      tabela.appendChild(
+      tbody.appendChild(
         el(
           "tr",
           {},
@@ -156,16 +210,24 @@ export function renderizarBuscar(container: HTMLElement, ctx: ContextoApp): void
     } else {
       for (const { fonte, item } of resultado.itens) {
         const link = el("a", {
+          classe: "mono",
           texto: item.patrimonio,
           attrs: { href: linkPatrimonio(item.busca) },
         });
-        tabela.appendChild(
+        tbody.appendChild(
           el(
             "tr",
             {},
             el("td", {}, link),
-            el("td", { texto: ctx.nomesFontes.get(fonte) ?? fonte }),
-            el("td", { texto: item.campos.descricao ?? "" }),
+            el(
+              "td",
+              {},
+              el("span", {
+                classe: "etiqueta-fonte",
+                texto: ctx.nomesFontes.get(fonte) ?? fonte,
+              }),
+            ),
+            el("td", { classe: "cel-desc", texto: item.campos.descricao ?? "" }),
             el("td", { texto: item.campos.localizacao ?? "" }),
             el("td", { texto: item.campos.unidade ?? "" }),
             el("td", {}, item.campos.situacao ? etiquetaSituacao(item.campos.situacao) : ""),
@@ -174,7 +236,7 @@ export function renderizarBuscar(container: HTMLElement, ctx: ContextoApp): void
       }
     }
 
-    areaResultado.appendChild(tabela);
+    areaResultado.appendChild(envolverTabela(el("table", {}, thead, tbody)));
 
     if (resultado.totalPaginas > 1) {
       areaResultado.appendChild(
@@ -192,11 +254,19 @@ export function renderizarBuscar(container: HTMLElement, ctx: ContextoApp): void
     }
   }
 
+  selectFonte.addEventListener("change", () => {
+    fonteAtual = selectFonte.value;
+    paginaAtual = 1;
+    sincronizarChips();
+    atualizarResultados();
+  });
+
   form.addEventListener("submit", (e) => {
     e.preventDefault();
     textoAtual = inputBusca.value;
     fonteAtual = selectFonte.value;
     paginaAtual = 1;
+    sincronizarChips();
     atualizarResultados();
   });
 

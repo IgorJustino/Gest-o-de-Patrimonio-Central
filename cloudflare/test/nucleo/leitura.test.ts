@@ -1,6 +1,6 @@
 import writeXlsxFile from "write-excel-file/node";
 import { describe, expect, it } from "vitest";
-import { ErroLeitura, lerArquivo } from "../../src/nucleo/leitura.js";
+import { ErroLeitura, lerArquivo, removerSecoes } from "../../src/nucleo/leitura.js";
 import type { Fonte } from "../../src/tipos.js";
 import { leitorNode } from "../apoio/leitor-node.js";
 
@@ -372,5 +372,47 @@ describe("CSV exportado do Tainacan (acervo.itamaraty.gov.br)", () => {
     expect(r.colunas).toEqual(["special_item_id", "Título", "Condição", "Forma de Aquisição", "A|B"]);
     expect(r.itens[0]!.campos.descricao).toBe("Yutaka Toyota - O ritmo do espaço");
     expect(r.itens[0]!.campos.situacao).toBe("Boa");
+  });
+});
+
+describe("removerSecoes (Tainacan com o nome da seção grudado no título)", () => {
+  it("remove a seção grudada e preserva o resto", () => {
+    expect(
+      removerSecoes([
+        "special_item_id",
+        "Nº Patrim. Atual",
+        "TítuloIdentificação do Objeto:",
+        "AutoriaIdentificação do Objeto:",
+        "DenominaçãoClassificação do Objeto:",
+        "CategoriaClassificação do Objeto:",
+        "DN Autor(a)Dados da pessoa autora:",
+        "DM Autor(a)Dados da pessoa autora:",
+        "Localização 2018 AIG-UNBLocalização e Responsável:",
+        "LocalizaçãoLocalização e Responsável:",
+        "Conservação do ObjetoConservação, Restauro e Segurança:",
+        "Detalhamento da ConservaçãoConservação, Restauro e Segurança:",
+        "Notas para ConservaçãoConservação, Restauro e Segurança:",
+        "Obs:",
+      ]),
+    ).toEqual([
+      "special_item_id",
+      "Nº Patrim. Atual",
+      "Título",
+      "Autoria",
+      "Denominação",
+      "Categoria",
+      "DN Autor(a)",
+      "DM Autor(a)",
+      "Localização 2018 AIG-UNB",
+      "Localização",
+      "Conservação do Objeto",
+      "Detalhamento da Conservação",
+      "Notas para Conservação",
+      "Obs:",
+    ]);
+  });
+
+  it("não mexe em planilhas comuns", () => {
+    expect(removerSecoes(["Número", "Data início:", "Data fim:"])).toEqual(["Número", "Data início:", "Data fim:"]);
   });
 });

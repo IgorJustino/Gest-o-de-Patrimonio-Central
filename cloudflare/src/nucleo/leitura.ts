@@ -244,6 +244,53 @@ export function tituloColuna(valor: unknown): string {
   return ehTainacan && partes[0]!.trim() ? partes[0]!.trim() : texto;
 }
 
+/**
+ * Algumas exportações do Tainacan grudam o nome da seção ao título da coluna, sem separador:
+ * "TítuloIdentificação do Objeto:", "AutoriaIdentificação do Objeto:", "LocalizaçãoLocalização e
+ * Responsável:". Remove o sufixo terminado em ":" que começa com maiúscula e se repete em pelo
+ * menos duas colunas, mantendo o título original se sobrar vazio.
+ */
+export function removerSecoes(titulos: string[]): string[] {
+  // Pontos de corte: maiúscula grudada ao caractere anterior (sem espaço), ex.: "Título|Identificação".
+  const cortes = (t: string): number[] => {
+    const lista: number[] = [];
+    for (let k = 1; k < t.length; k++) {
+      if (/\p{Lu}/u.test(t[k]!) && !/\s/u.test(t[k - 1]!)) {
+        lista.push(k);
+      }
+    }
+    return lista;
+  };
+  const comDoisPontos = titulos.filter((t) => t.endsWith(":"));
+  if (comDoisPontos.length < 2) {
+    return titulos;
+  }
+  const contagem = new Map<string, number>();
+  for (const t of comDoisPontos) {
+    for (const sufixo of new Set(cortes(t).map((k) => t.slice(k)))) {
+      contagem.set(sufixo, (contagem.get(sufixo) ?? 0) + 1);
+    }
+  }
+  return titulos.map((t) => {
+    if (!t.endsWith(":")) {
+      return t;
+    }
+    let melhor: { base: string; total: number; tamanho: number } | null = null;
+    for (const k of cortes(t)) {
+      const sufixo = t.slice(k);
+      const total = contagem.get(sufixo) ?? 0;
+      const base = t.slice(0, k).trim();
+      if (total < 2 || !base) {
+        continue;
+      }
+      if (!melhor || total > melhor.total || (total === melhor.total && sufixo.length > melhor.tamanho)) {
+        melhor = { base, total, tamanho: sufixo.length };
+      }
+    }
+    return melhor ? melhor.base : t;
+  });
+}
+
 function nomesColunas(celulas: string[]): string[] {
   const bases = celulas.map((celula, idx) => limpar(celula) || `Coluna ${idx + 1}`);
   const reservados = new Set(bases);
@@ -282,7 +329,7 @@ function acharCabecalho(linhas: LinhaBruta[], fonte: Fonte): number {
   const limite = Math.min(LINHAS_PROCURA_CABECALHO, linhas.length);
 
   for (let i = 0; i < limite; i++) {
-    const nomes = linhas[i]!.celulas.map(tituloColuna).filter(Boolean);
+    const nomes = removerSecoes(linhas[i]!.celulas.map(tituloColuna)).filter(Boolean);
     const mapa = mapearColunas(nomes, fonte);
     const total = Object.keys(mapa).length;
     if (mapa.patrimonio !== undefined && total > melhorTotal) {
@@ -329,8 +376,8 @@ function processarLinhas(
       largura = tam;
     }
   }
-  const cabecalhoNormalizado = Array.from({ length: largura }, (_, i) =>
-    tituloColuna(cabecalhoBruto[i] ?? ""),
+  const cabecalhoNormalizado = removerSecoes(
+    Array.from({ length: largura }, (_, i) => tituloColuna(cabecalhoBruto[i] ?? "")),
   );
   const todasColunas = nomesColunas(cabecalhoNormalizado);
 

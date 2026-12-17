@@ -1,4 +1,5 @@
-import readXlsxFile, { readSheetNames } from "read-excel-file";
+// Usado dentro do Web Worker de leitura: a versão "web-worker" não depende de DOMParser.
+import readXlsxFile, { readSheetNames } from "read-excel-file/web-worker";
 import type { LeitorXlsx } from "../tipos.js";
 
 export const leitorNavegador: LeitorXlsx = {

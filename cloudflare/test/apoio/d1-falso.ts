@@ -39,6 +39,10 @@ class DeclaracaoD1Falsa {
   ) {}
 
   bind(...values: unknown[]): D1PreparedStatement {
+    // Mesmo limite do D1 real (o SQLite local aceita muito mais).
+    if (values.length > 100) {
+      throw new Error(`D1_ERROR: too many SQL variables (${values.length} > 100)`);
+    }
     return new DeclaracaoD1Falsa(
       this.db,
       this.sql,

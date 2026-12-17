@@ -5,7 +5,8 @@ import { erroJson, json, lerJsonCorpo, validarIdConsulta, validarInteiroPositivo
 
 const LIMITE_RETRATO_BYTES = 50 * 1024 * 1024;
 const MAX_ALTERACOES_CHAMADA = 500;
-const MAX_LINHAS_POR_INSERT = 100;
+// O D1 aceita no máximo 100 parâmetros por instrução; cada alteração usa 8.
+const MAX_LINHAS_POR_INSERT = 12;
 const POR_PAGINA = 50;
 const LIMITE_COLETAS_MAX = 200;
 const EXPIRACAO_PENDENTE_MS = 24 * 60 * 60 * 1000;

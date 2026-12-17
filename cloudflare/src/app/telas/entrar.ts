@@ -1,0 +1,55 @@
+import { entrar } from "../api.js";
+import { caixaErro, el } from "../dom.js";
+import { extrairMensagemErro } from "./comum.js";
+
+export function renderizarEntrar(
+  container: HTMLElement,
+  aoEntrar: () => Promise<void>,
+): void {
+  const cartao = el("div", { classe: "cartao-login" });
+  cartao.appendChild(el("h1", { texto: "Entrar" }));
+
+  const areaErro = el("div");
+  cartao.appendChild(areaErro);
+
+  const inputSenha = el("input", {
+    attrs: {
+      type: "password",
+      name: "senha",
+      autocomplete: "current-password",
+      required: "required",
+      autofocus: "autofocus",
+    },
+  }) as HTMLInputElement;
+
+  const btnEntrar = el("button", {
+    texto: "Entrar",
+    attrs: { type: "submit" },
+  }) as HTMLButtonElement;
+
+  const form = el(
+    "form",
+    {},
+    el("label", {}, "Senha de acesso", inputSenha),
+    btnEntrar,
+  );
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    while (areaErro.firstChild) areaErro.removeChild(areaErro.firstChild);
+    btnEntrar.disabled = true;
+    btnEntrar.textContent = "Entrando…";
+    try {
+      await entrar(inputSenha.value);
+      await aoEntrar();
+    } catch (erro) {
+      areaErro.appendChild(caixaErro(extrairMensagemErro(erro)));
+      btnEntrar.disabled = false;
+      btnEntrar.textContent = "Entrar";
+      inputSenha.select();
+    }
+  });
+
+  cartao.appendChild(form);
+  container.appendChild(cartao);
+}

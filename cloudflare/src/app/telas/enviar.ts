@@ -1,0 +1,358 @@
+import { compararRetrato } from "../../nucleo/diferenca.js";
+import { impressaoFonte, sha256Hex } from "../../nucleo/impressao.js";
+import {
+  CAMPOS,
+  type Campo,
+  type Diferenca,
+  type Fonte,
+  type Leitura,
+} from "../../tipos.js";
+import {
+  caixaAviso,
+  caixaErro,
+  el,
+  formatarNumero,
+  limparElemento,
+} from "../dom.js";
+import { publicarColeta } from "../publicacao.js";
+import { extrairMensagemErro, type ContextoApp } from "./comum.js";
+
+const MAX_AMOSTRA = 20;
+
+function lerNoWorker(
+  arquivo: File,
+  bytes: Uint8Array,
+  fonte: Fonte,
+  aoTempo: (segundos: number) => void,
+): Promise<Leitura> {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker("/leitura-worker.js", { type: "module" });
+    const inicio = performance.now();
+    const timer = window.setInterval(() => {
+      aoTempo((performance.now() - inicio) / 1000);
+    }, 100);
+
+    const encerrar = () => {
+      window.clearInterval(timer);
+      worker.terminate();
+    };
+
+    worker.addEventListener("message", (evento: MessageEvent<Leitura | { erro: string }>) => {
+      encerrar();
+      const dados = evento.data;
+      if (dados && typeof dados === "object" && "erro" in dados) {
+        reject(new Error(dados.erro));
+      } else {
+        resolve(dados);
+      }
+    });
+
+    worker.addEventListener("error", (evento) => {
+      encerrar();
+      reject(new Error(evento.message || "Falha ao ler a planilha em segundo plano."));
+    });
+
+    worker.postMessage({ nome: arquivo.name, bytes, fonte });
+  });
+}
+
+export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void {
+  container.appendChild(el("h1", { texto: "Enviar planilha" }));
+
+  if (ctx.estado.fontes.length === 0) {
+    container.appendChild(
+      caixaAviso("Nenhuma planilha configurada. Cadastre uma fonte em Planilhas antes de enviar."),
+    );
+    return;
+  }
+
+  const selFonte = el("select") as HTMLSelectElement;
+  for (const f of ctx.estado.fontes) {
+    selFonte.appendChild(el("option", { texto: `${f.nome} (${f.id})`, attrs: { value: f.id } }));
+  }
+
+  const inputArquivo = el("input", {
+    attrs: {
+      type: "file",
+      accept: ".xlsx,.xlsm,.csv",
+      hidden: "hidden",
+    },
+  }) as HTMLInputElement;
+
+  const zonaSoltar = el(
+    "div",
+    { classe: "zona-soltar" },
+    el("p", { texto: "Arraste uma planilha (.xlsx, .xlsm ou .csv) para esta área ou clique para selecionar." }),
+    el("button", {
+      classe: "secundario",
+      texto: "Selecionar arquivo",
+      attrs: { type: "button" },
+    }),
+  );
+
+  container.appendChild(el("label", {}, "Planilha (fonte)", selFonte));
+  container.appendChild(inputArquivo);
+  container.appendChild(zonaSoltar);
+
+  const areaStatus = el("div");
+  const areaPrevia = el("div");
+  container.appendChild(areaStatus);
+  container.appendChild(areaPrevia);
+
+  function limparPrevia(): void {
+    limparElemento(areaStatus);
+    limparElemento(areaPrevia);
+    inputArquivo.value = "";
+  }
+
+  async function processarArquivo(arquivo: File): Promise<void> {
+    limparElemento(areaStatus);
+    limparElemento(areaPrevia);
+
+    const fonte = ctx.estado.fontes.find((f) => f.id === selFonte.value);
+    if (!fonte) return;
+
+    const statusTexto = el("p", { classe: "suave", texto: "Lendo a planilha…" });
+    areaStatus.appendChild(statusTexto);
+
+    try {
+      const bytes = new Uint8Array(await arquivo.arrayBuffer());
+      const leitura = await lerNoWorker(arquivo, bytes, fonte, (seg) => {
+        statusTexto.textContent = `Lendo a planilha… ${seg.toFixed(1).replace(".", ",")} s`;
+      });
+
+      const [sha256, impFonte] = await Promise.all([
+        sha256Hex(bytes),
+        impressaoFonte(fonte),
+      ]);
+      const impressao = `${sha256}:${impFonte}`;
+
+      limparElemento(areaStatus);
+
+      if (fonte.atual && fonte.atual.impressao === impressao) {
+        areaStatus.appendChild(caixaAviso("Arquivo sem alteração desde a última coleta"));
+        return;
+      }
+
+      const anterior = fonte.atual
+        ? ctx.retratos.obterRetrato(fonte.id, fonte.atual.id)
+        : null;
+      const diferenca = compararRetrato(anterior, leitura);
+
+      exibirPrevia({
+        fonte,
+        arquivo,
+        bytes,
+        sha256,
+        impressao,
+        leitura,
+        diferenca,
+      });
+    } catch (erro) {
+      limparElemento(areaStatus);
+      areaStatus.appendChild(caixaErro(extrairMensagemErro(erro)));
+    }
+  }
+
+  function exibirPrevia(dados: {
+    fonte: Fonte & { atual: { id: number } | null };
+    arquivo: File;
+    bytes: Uint8Array;
+    sha256: string;
+    impressao: string;
+    leitura: Leitura;
+    diferenca: Diferenca;
+  }): void {
+    const { fonte, arquivo, bytes, sha256, impressao, leitura, diferenca } = dados;
+
+    areaPrevia.appendChild(el("h2", { texto: "Prévia da coleta" }));
+    areaPrevia.appendChild(
+      el(
+        "p",
+        { classe: "suave" },
+        `Arquivo: ${arquivo.name} · Aba: ${leitura.aba ?? "CSV"} · Cabeçalho: linha ${leitura.linhaCabecalho}`,
+      ),
+    );
+
+    const cartoes = el("div", { classe: "cartoes" });
+    const resumo: Array<[string, number]> = [
+      ["Itens", leitura.itens.length],
+      ["Incluídos", diferenca.incluidos],
+      ["Retirados", diferenca.removidos],
+      ["Alterados", diferenca.alterados],
+      ["Sem número", leitura.semNumero],
+      ["Repetidos", leitura.repetidos],
+      ["Vagos", leitura.vagos],
+    ];
+    for (const [rotulo, valor] of resumo) {
+      cartoes.appendChild(
+        el(
+          "div",
+          { classe: "cartao" },
+          el("div", { classe: "suave", texto: rotulo }),
+          el("div", { classe: "valor", texto: formatarNumero(valor) }),
+        ),
+      );
+    }
+    areaPrevia.appendChild(cartoes);
+
+    areaPrevia.appendChild(el("h3", { texto: "Mapeamento de colunas" }));
+    const tabMapa = el(
+      "table",
+      {},
+      el("tr", {}, el("th", { texto: "Campo" }), el("th", { texto: "Coluna na planilha" })),
+    );
+    for (const [campo, rotulo] of Object.entries(CAMPOS) as Array<[Campo, string]>) {
+      tabMapa.appendChild(
+        el(
+          "tr",
+          {},
+          el("td", { texto: rotulo }),
+          el("td", { texto: leitura.mapa[campo] ?? "—" }),
+        ),
+      );
+    }
+    areaPrevia.appendChild(tabMapa);
+
+    for (const aviso of diferenca.avisos) {
+      areaPrevia.appendChild(caixaAviso(aviso));
+    }
+
+    let chkConfirmar: HTMLInputElement | null = null;
+    if (diferenca.bloqueio) {
+      const caixa = caixaErro(diferenca.bloqueio);
+      chkConfirmar = el("input", { attrs: { type: "checkbox" } }) as HTMLInputElement;
+      const lbl = el(
+        "label",
+        { classe: "marcar" },
+        chkConfirmar,
+        "Publicar mesmo assim",
+      );
+      lbl.style.marginTop = "8px";
+      caixa.appendChild(lbl);
+      areaPrevia.appendChild(caixa);
+    }
+
+    // Amostras (até 20 de cada tipo)
+    const incluidos = diferenca.alteracoes.filter((a) => a.tipo === "incluido").slice(0, MAX_AMOSTRA);
+    const removidos = diferenca.alteracoes.filter((a) => a.tipo === "removido").slice(0, MAX_AMOSTRA);
+    const alterados = diferenca.alteracoes.filter((a) => a.tipo === "alterado").slice(0, MAX_AMOSTRA);
+
+    if (incluidos.length > 0) {
+      const det = el("details", {}, el("summary", { texto: `Amostra de incluídos (${incluidos.length})` }));
+      const ul = el("ul", { classe: "lista-simples" });
+      for (const a of incluidos) ul.appendChild(el("li", { texto: a.chave }));
+      det.appendChild(ul);
+      areaPrevia.appendChild(det);
+    }
+
+    if (removidos.length > 0) {
+      const det = el("details", {}, el("summary", { texto: `Amostra de retirados (${removidos.length})` }));
+      const ul = el("ul", { classe: "lista-simples" });
+      for (const a of removidos) ul.appendChild(el("li", { texto: a.chave }));
+      det.appendChild(ul);
+      areaPrevia.appendChild(det);
+    }
+
+    if (alterados.length > 0) {
+      const det = el("details", {}, el("summary", { texto: `Amostra de alterados (${alterados.length})` }));
+      const tab = el(
+        "table",
+        {},
+        el(
+          "tr",
+          {},
+          el("th", { texto: "Patrimônio" }),
+          el("th", { texto: "Coluna" }),
+          el("th", { texto: "Antes → depois" }),
+        ),
+      );
+      for (const a of alterados) {
+        const cel = el("td");
+        cel.appendChild(el("del", { texto: a.antes ?? "" }));
+        cel.appendChild(document.createTextNode(" → "));
+        cel.appendChild(el("ins", { texto: a.depois ?? "" }));
+        tab.appendChild(
+          el("tr", {}, el("td", { texto: a.chave }), el("td", { texto: a.campo ?? "" }), cel),
+        );
+      }
+      det.appendChild(tab);
+      areaPrevia.appendChild(det);
+    }
+
+    const btnPublicar = el("button", {
+      texto: "Publicar",
+      attrs: { type: "button" },
+    }) as HTMLButtonElement;
+    const btnCancelar = el("button", {
+      classe: "secundario",
+      texto: "Cancelar",
+      attrs: { type: "button" },
+    }) as HTMLButtonElement;
+
+    if (chkConfirmar) {
+      btnPublicar.disabled = true;
+      chkConfirmar.addEventListener("change", () => {
+        btnPublicar.disabled = !chkConfirmar!.checked;
+      });
+    }
+
+    btnCancelar.addEventListener("click", limparPrevia);
+
+    btnPublicar.addEventListener("click", async () => {
+      btnPublicar.disabled = true;
+      btnCancelar.disabled = true;
+      limparElemento(areaStatus);
+      const progresso = el("p", { classe: "suave", texto: "Iniciando publicação…" });
+      areaStatus.appendChild(progresso);
+
+      try {
+        await publicarColeta(
+          {
+            fonte: fonte.id,
+            base: fonte.atual?.id ?? null,
+            arquivoNome: arquivo.name,
+            tamanho: bytes.byteLength,
+            sha256,
+            impressao,
+            leitura,
+            diferenca,
+          },
+          {
+            aoProgresso: (etapa) => {
+              progresso.textContent = etapa;
+            },
+          },
+        );
+        await ctx.recarregarEstado();
+        ctx.irPara("#/coletas");
+      } catch (erro) {
+        limparElemento(areaStatus);
+        ctx.tratarErro(erro, areaStatus);
+        btnCancelar.disabled = false;
+        btnPublicar.disabled = chkConfirmar ? !chkConfirmar.checked : false;
+      }
+    });
+
+    areaPrevia.appendChild(el("div", { classe: "acoes" }, btnPublicar, btnCancelar));
+  }
+
+  zonaSoltar.addEventListener("click", () => inputArquivo.click());
+  zonaSoltar.addEventListener("dragover", (e) => {
+    e.preventDefault();
+    zonaSoltar.classList.add("arrastando");
+  });
+  zonaSoltar.addEventListener("dragleave", () => {
+    zonaSoltar.classList.remove("arrastando");
+  });
+  zonaSoltar.addEventListener("drop", (e) => {
+    e.preventDefault();
+    zonaSoltar.classList.remove("arrastando");
+    const arquivo = e.dataTransfer?.files?.[0];
+    if (arquivo) void processarArquivo(arquivo);
+  });
+  inputArquivo.addEventListener("change", () => {
+    const arquivo = inputArquivo.files?.[0];
+    if (arquivo) void processarArquivo(arquivo);
+  });
+}

@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: central-planilhas-cgph
+    runtime: docker
+    dockerfilePath: ./render/Dockerfile
+    dockerContext: .
+    plan: free
+    region: oregon
+    healthCheckPath: /api/saude
+    envVars:
+      - key: SENHA
+        sync: false
+      - key: SEGREDO_SESSAO
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false

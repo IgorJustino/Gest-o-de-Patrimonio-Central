@@ -1,0 +1,14 @@
+.git
+.alethe
+**/node_modules
+render/.venv
+render/tests
+render/.pytest_cache
+**/__pycache__
+*.pyc
+*.pyo
+exemplo
+dados
+cloudflare/public/*.js
+cloudflare/public/*.css
+cloudflare/public/*.map

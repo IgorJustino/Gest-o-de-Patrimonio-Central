@@ -24,7 +24,8 @@ guarda apenas configurações, coletas e alterações.
 | `src/tipos.ts` | Contratos (lead). |
 | `src/nucleo/normalizacao.ts` | `limpar`, `semAcento`, `chaveBusca`, `ehVago`. |
 | `src/nucleo/leitura.ts` | `lerArquivo(nome, bytes, fonte, leitorXlsx): Promise<Leitura>` (CSV via `papaparse`; XLSX pelo `LeitorXlsx` injetado). |
-| `src/nucleo/leitor-node.ts`, `src/app/leitor-navegador.ts` | Implementações de `LeitorXlsx` com `read-excel-file/node` (testes) e `read-excel-file` (navegador). |
+| `test/apoio/leitor-node.ts`, `src/app/leitor-navegador.ts` | Implementações de `LeitorXlsx` com `read-excel-file/node` (testes) e `read-excel-file` (navegador). |
+| `test/apoio/d1-falso.ts`, `test/apoio/r2-falso.ts` | D1 em memória sobre `node:sqlite` (DatabaseSync) e R2 em memória (Map), para testar o Worker sem dependências novas. |
 | `src/nucleo/diferenca.ts` | `compararRetrato(anterior: Retrato \| null, leitura: Leitura): Diferenca`. |
 | `src/nucleo/consulta.ts` | `buscar`, `porPatrimonio`, `ausentes`, `divergencias` sobre retratos em memória. |
 | `src/nucleo/exportacao.ts` | `gerarXlsx(cabecalho, linhas): Promise<Blob>` com todas as células como texto (`write-excel-file`). |

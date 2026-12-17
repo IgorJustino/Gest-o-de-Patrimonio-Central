@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block titulo %}Patrimônio {{ numero }}{% endblock %}
+{% block conteudo %}
+<h1>Patrimônio {{ numero }}</h1>
+{% if not itens %}
+  <p>Este patrimônio não consta de nenhuma planilha na coleta atual.</p>
+{% else %}
+  {% if ausente_em %}<div class="aviso">Não consta de: {{ ausente_em|map(attribute='nome')|join(', ') }}.</div>{% endif %}
+  <table>
+    <tr><th></th>{% for i in itens %}<th>{{ nomes[i.fonte] }}{% if i.chave != i.patrimonio %} (chave {{ i.chave }}){% endif %}</th>{% endfor %}</tr>
+    <tr><th>Número na planilha</th>{% for i in itens %}<td>{{ i.patrimonio }}</td>{% endfor %}</tr>
+    {% for campo, rotulo in campos.items() if campo != 'patrimonio' %}
+    <tr><th>{{ rotulo }}</th>{% for i in itens %}<td>{{ i[campo] }}</td>{% endfor %}</tr>
+    {% endfor %}
+    <tr><th>Linha na planilha</th>{% for i in itens %}<td>{{ i.linha_origem }}</td>{% endfor %}</tr>
+  </table>
+
+  <h2>Todas as colunas</h2>
+  {% for i in itens %}
+  <details {{ 'open' if loop.first and itens|length == 1 }}>
+    <summary>{{ nomes[i.fonte] }}</summary>
+    <table>{% for coluna, valor in i.dados.items() %}<tr><th style="width:280px">{{ coluna }}</th><td>{{ valor }}</td></tr>{% endfor %}</table>
+  </details>
+  {% endfor %}
+{% endif %}
+
+<h2>Histórico de alterações</h2>
+{% if historico %}
+<table>
+  <tr><th>Coleta</th><th>Planilha</th><th>Tipo</th><th>Coluna</th><th>Antes → depois</th></tr>
+  {% for h in historico %}
+  <tr><td>{{ h.inicio }}</td><td>{{ nomes[h.fonte] or h.fonte }}</td><td class="{{ h.tipo }}">{{ h.tipo }}</td>
+      <td>{{ h.campo or '' }}</td><td>{% if h.tipo == 'alterado' %}<del>{{ h.antes }}</del> → <ins>{{ h.depois }}</ins>{% endif %}</td></tr>
+  {% endfor %}
+</table>
+{% else %}<p class="suave">Nenhuma alteração registrada desde a carga inicial.</p>{% endif %}
+{% endblock %}

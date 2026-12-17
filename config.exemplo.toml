@@ -1,0 +1,87 @@
+# Modelo de arquivo de configuração da Central de Planilhas.
+# Copie este arquivo para config.toml e ajuste os caminhos e colunas.
+#
+# No Windows, prefira aspas simples ('...') nos caminhos para que a barra
+# invertida (\) seja tratada como caractere literal, sem precisar duplicar (\\).
+
+[geral]
+# Pasta onde serão gravados o banco central.sqlite3 e as cópias em coletas/<fonte>/.
+# Caminhos relativos são resolvidos a partir da pasta deste arquivo.
+pasta_dados = "dados"
+
+# Intervalo em minutos entre coletas automáticas quando o comando "servir" está em execução.
+intervalo_minutos = 60
+
+# Quantidade máxima de cópias de planilha mantidas por fonte em coletas/<fonte>/.
+manter_coletas = 30
+
+# Endereço e porta do servidor web local.
+host = "127.0.0.1"
+porta = 8000
+
+# ---------------------------------------------------------------------------
+# Fontes de dados (uma seção [[fonte]] para cada planilha)
+#
+# Chaves aceitas em cada [[fonte]]:
+#   id              Identificador único (apenas letras minúsculas, números, "-" ou "_").
+#   nome            Nome exibido na interface web (opcional; padrão é o próprio id).
+#   caminho         Caminho do arquivo .xlsx, .xls ou .csv.
+#   aba             Nome da aba em arquivos Excel (opcional; padrão é a primeira aba).
+#   linha_cabecalho Número da linha do cabeçalho, a partir de 1 (opcional; padrão: automático).
+#
+# Em [fonte.colunas], associe o nome da coluna na planilha a um campo padrão
+# (a comparação desconsidera acentos, maiúsculas e pontuação):
+#   "patrimonio"  (obrigatório)
+#   "descricao"   (opcional)
+#   "localizacao" (opcional)
+#   "unidade"     (opcional)
+#   "situacao"    (opcional)
+# Cada campo padrão pode ser associado a apenas uma coluna. Todas as demais colunas
+# da planilha continuam sendo preservadas na base para busca e histórico.
+# ---------------------------------------------------------------------------
+
+# Exemplo 1: planilha da CPAT em pasta de rede (Windows, unidade mapeada)
+[[fonte]]
+id = "cpat"
+nome = "CPAT - Inventário"
+caminho = 'S:\CPAT\Inventario.xlsx'
+[fonte.colunas]
+"Número" = "patrimonio"
+"Descrição" = "descricao"
+"Localização" = "localizacao"
+"Unidade Responsável" = "unidade"
+"Situação" = "situacao"
+
+# Exemplo 2: planilha do setor em pasta sincronizada do OneDrive
+[[fonte]]
+id = "acervo"
+nome = "CGPH - Acervo"
+caminho = 'C:\Users\SEU_USUARIO\OneDrive - Ministério\CGPH\acervo_cgph.xlsx'
+[fonte.colunas]
+"Nº Patrim." = "patrimonio"
+"Item" = "descricao"
+"Localização atual" = "localizacao"
+"UORG" = "unidade"
+
+# Exemplo 3: arquivo CSV
+[[fonte]]
+id = "mobiliario"
+nome = "Setor - Mobiliário"
+caminho = 'C:\Users\SEU_USUARIO\OneDrive - Ministério\CGPH\mobiliario_setor.csv'
+[fonte.colunas]
+"PATRIMONIO" = "patrimonio"
+"DESCRICAO" = "descricao"
+"LOCAL" = "localizacao"
+"ESTADO" = "situacao"
+
+# Exemplo 4: planilha Excel com aba e linha de cabeçalho explícitos
+[[fonte]]
+id = "emprestimos"
+nome = "Setor - Empréstimos"
+caminho = 'C:\Users\SEU_USUARIO\OneDrive - Ministério\CGPH\emprestimos_setor.xlsx'
+aba = "Controle"
+linha_cabecalho = 3
+[fonte.colunas]
+"Tombo" = "patrimonio"
+"Descrição do bem" = "descricao"
+"Destino" = "localizacao"

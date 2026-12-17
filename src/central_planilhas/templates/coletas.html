@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block titulo %}Coletas{% endblock %}
+{% block conteudo %}
+<h1>Coletas</h1>
+<form method="post" action="{{ url_for('coletar') }}" class="linha">
+  <button {{ 'disabled' if coletando }}>Coletar agora</button>
+  <span class="suave">Coleta automática a cada {{ intervalo }} minuto(s) enquanto o programa estiver aberto. Planilhas sem alteração não são reprocessadas.</span>
+</form>
+
+<h2>Planilhas configuradas</h2>
+<table>
+  <tr><th>Planilha</th><th>Arquivo</th><th class="num">Itens</th><th>Última coleta com dados</th></tr>
+  {% for s in situacao %}
+  <tr><td>{{ s.fonte.nome }} <span class="suave">({{ s.fonte.id }})</span></td><td class="suave">{{ s.fonte.caminho }}</td>
+      <td class="num">{{ "{:,}".format(s.itens).replace(",", ".") }}</td>
+      <td>{{ s.ultima_ok.inicio if s.ultima_ok else '—' }}</td></tr>
+  {% endfor %}
+</table>
+
+<h2>Histórico</h2>
+<table>
+  <tr><th>Início</th><th>Planilha</th><th>Situação</th><th class="num">Itens</th><th class="num">Incluídos</th><th class="num">Retirados</th><th class="num">Alterados</th><th>Observações</th></tr>
+  {% for c in coletas %}
+  <tr>
+    <td>{{ c.inicio }}</td><td>{{ nomes[c.fonte] or c.fonte }}</td>
+    <td><span class="etiqueta {{ c.situacao }}">{{ c.situacao|replace('_',' ') }}</span></td>
+    <td class="num">{{ c.linhas if c.linhas is not none }}</td>
+    {% if c.situacao == 'ok' and (c.incluidos or c.removidos or c.alterados) %}
+    <td class="num"><a href="{{ url_for('alteracoes', coleta=c.id, tipo='incluido') }}">{{ c.incluidos }}</a></td>
+    <td class="num"><a href="{{ url_for('alteracoes', coleta=c.id, tipo='removido') }}">{{ c.removidos }}</a></td>
+    <td class="num"><a href="{{ url_for('alteracoes', coleta=c.id, tipo='alterado') }}">{{ c.alterados }}</a></td>
+    {% else %}
+    <td class="num">{{ c.incluidos if c.incluidos is not none }}</td><td class="num">{{ c.removidos if c.removidos is not none }}</td><td class="num">{{ c.alterados if c.alterados is not none }}</td>
+    {% endif %}
+    <td><pre class="mensagem">{{ c.mensagem or '' }}</pre></td>
+  </tr>
+  {% else %}<tr><td colspan="8" class="suave">Nenhuma coleta realizada.</td></tr>{% endfor %}
+</table>
+{% endblock %}

@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% from "_paginacao.html" import paginacao %}
+{% block titulo %}Alterações{% endblock %}
+{% block conteudo %}
+<h1>Alterações entre coletas</h1>
+<form class="linha" method="get">
+  <label>Planilha
+    <select name="fonte"><option value="">Todas</option>
+      {% for f in fontes %}<option value="{{ f.id }}" {{ 'selected' if f.id == fonte }}>{{ f.nome }}</option>{% endfor %}
+    </select>
+  </label>
+  <label>Tipo
+    <select name="tipo"><option value="">Todos</option>
+      {% for t, r in [('incluido','Incluídos'),('removido','Retirados'),('alterado','Alterados')] %}
+      <option value="{{ t }}" {{ 'selected' if t == tipo }}>{{ r }}</option>{% endfor %}
+    </select>
+  </label>
+  {% if coleta_id %}<input type="hidden" name="coleta" value="{{ coleta_id }}"><span class="suave">Coleta nº {{ coleta_id }} · <a href="{{ url_for('alteracoes') }}">ver todas</a></span>{% endif %}
+  <button>Filtrar</button>
+</form>
+{{ paginacao(resultado.pagina, resultado.paginas, resultado.total) }}
+<table>
+  <tr><th>Coleta</th><th>Planilha</th><th>Patrimônio</th><th>Tipo</th><th>Coluna</th><th>Antes → depois</th></tr>
+  {% for r in resultado.linhas %}
+  <tr><td>{{ r.inicio }}</td><td>{{ nomes[r.fonte] or r.fonte }}</td>
+      <td><a href="{{ link_patrimonio(r.patrimonio_busca) }}">{{ r.chave }}</a></td>
+      <td class="{{ r.tipo }}">{{ r.tipo }}</td><td>{{ r.campo or '' }}</td>
+      <td>{% if r.tipo == 'alterado' %}<del>{{ r.antes }}</del> → <ins>{{ r.depois }}</ins>{% endif %}</td></tr>
+  {% else %}<tr><td colspan="6" class="suave">Nenhuma alteração registrada.</td></tr>{% endfor %}
+</table>
+{% endblock %}

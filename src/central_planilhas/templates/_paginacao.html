@@ -1,0 +1,8 @@
+{% macro paginacao(pagina, paginas, total) %}
+<div class="paginacao">
+  <span class="suave">{{ "{:,}".format(total).replace(",", ".") }} resultado(s) · página {{ pagina }} de {{ paginas }}</span>
+  {% if pagina > 1 %}<a href="?{{ query(pagina=pagina-1)|urlencode }}">← anterior</a>{% endif %}
+  {% if pagina < paginas %}<a href="?{{ query(pagina=pagina+1)|urlencode }}">próxima →</a>{% endif %}
+  {% if total %}<a class="botao secundario" href="?{{ query(formato='xlsx', pagina=1)|urlencode }}">Exportar Excel</a>{% endif %}
+</div>
+{% endmacro %}

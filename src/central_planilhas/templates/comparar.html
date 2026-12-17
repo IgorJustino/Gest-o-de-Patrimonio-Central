@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_paginacao.html" import paginacao %}
+{% block titulo %}Comparar{% endblock %}
+{% block conteudo %}
+<h1>Comparar planilhas</h1>
+<form class="linha" method="get">
+  <label>Planilha A
+    <select name="a">{% for f in fontes %}<option value="{{ f.id }}" {{ 'selected' if f.id == a }}>{{ f.nome }}</option>{% endfor %}</select>
+  </label>
+  <label>Planilha B
+    <select name="b">{% for f in fontes %}<option value="{{ f.id }}" {{ 'selected' if f.id == b }}>{{ f.nome }}</option>{% endfor %}</select>
+  </label>
+  <label>Comparação
+    <select name="modo">
+      <option value="ausentes" {{ 'selected' if modo == 'ausentes' }}>Itens de A que não constam de B</option>
+      <option value="divergentes" {{ 'selected' if modo == 'divergentes' }}>Valores diferentes entre A e B</option>
+    </select>
+  </label>
+  <label>Campo (para valores diferentes)
+    <select name="campo">{% for c in campos_comparaveis %}<option value="{{ c }}" {{ 'selected' if c == campo }}>{{ campos[c] }}</option>{% endfor %}</select>
+  </label>
+  <label class="marcar"><input type="checkbox" name="vazios" value="1" {{ 'checked' if not ignorar_vazios }}> incluir campo vazio em uma das planilhas</label>
+  <button>Comparar</button>
+</form>
+<p class="suave">O cruzamento usa o número de patrimônio desconsiderando zeros à esquerda e o sufixo ".0". Valores são comparados sem distinção de acentos, maiúsculas e pontuação.</p>
+
+{% if aviso %}<div class="aviso">{{ aviso }}</div>{% endif %}
+{% if executado %}
+{{ paginacao(pagina, paginas, total) }}
+<table>
+  {% if modo == 'divergentes' %}
+  <tr><th>Patrimônio</th><th>Descrição ({{ nomes[a] }})</th><th>{{ campos[campo] }} em {{ nomes[a] }}</th><th>{{ campos[campo] }} em {{ nomes[b] }}</th></tr>
+  {% for r in linhas %}
+  <tr><td><a href="{{ link_patrimonio(r.patrimonio_busca) }}">{{ r.patrimonio_a }}</a></td><td>{{ r.descricao_a }}</td><td>{{ r.valor_a }}</td><td>{{ r.valor_b }}</td></tr>
+  {% endfor %}
+  {% else %}
+  <tr><th>Patrimônio</th><th>Descrição</th><th>Localização</th><th>Unidade</th><th>Situação</th><th class="num">Linha</th></tr>
+  {% for r in linhas %}
+  <tr><td><a href="{{ link_patrimonio(r.patrimonio_busca) }}">{{ r.patrimonio }}</a></td><td>{{ r.descricao }}</td><td>{{ r.localizacao }}</td><td>{{ r.unidade }}</td><td>{{ r.situacao }}</td><td class="num">{{ r.linha_origem }}</td></tr>
+  {% endfor %}
+  {% endif %}
+</table>
+{% endif %}
+{% endblock %}

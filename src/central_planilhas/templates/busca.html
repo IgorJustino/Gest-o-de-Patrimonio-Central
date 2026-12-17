@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_paginacao.html" import paginacao %}
+{% block conteudo %}
+<div class="cartoes">
+  {% for s in situacao %}
+  <div class="cartao">
+    <div class="suave">{{ s.fonte.nome }}</div>
+    <div class="valor">{{ "{:,}".format(s.itens).replace(",", ".") }}</div>
+    <div class="suave">
+      {% if s.ultima %}
+        <span class="etiqueta {{ s.ultima.situacao }}">{{ s.ultima.situacao|replace('_',' ') }}</span>
+        {{ s.ultima.inicio }}
+      {% else %}nunca coletada{% endif %}
+    </div>
+  </div>
+  {% endfor %}
+</div>
+
+<form class="linha" method="get">
+  <label>Buscar (número, descrição, local, unidade…)
+    <input type="search" name="q" value="{{ texto }}" autofocus placeholder='ex.: 123456 · cadeira anexo · "sala 301"'>
+  </label>
+  <label>Planilha
+    <select name="fonte">
+      <option value="">Todas</option>
+      {% for f in fontes %}<option value="{{ f.id }}" {{ 'selected' if f.id == fonte }}>{{ f.nome }}</option>{% endfor %}
+    </select>
+  </label>
+  <button>Buscar</button>
+</form>
+<p class="suave">A busca desconsidera acentos e maiúsculas e procura em todas as colunas. Vários termos são combinados (todos devem aparecer); use aspas para expressões exatas.</p>
+
+{% if resultado %}
+  {{ paginacao(resultado.pagina, resultado.paginas, resultado.total) }}
+  <table>
+    <tr><th>Patrimônio</th><th>Planilha</th><th>Descrição</th><th>Localização</th><th>Unidade</th><th>Situação</th></tr>
+    {% for r in resultado.linhas %}
+    <tr>
+      <td><a href="{{ link_patrimonio(r.patrimonio_busca) }}">{{ r.patrimonio }}</a></td>
+      <td>{{ nomes[r.fonte] or r.fonte }}</td>
+      <td>{{ r.descricao }}</td><td>{{ r.localizacao }}</td><td>{{ r.unidade }}</td><td>{{ r.situacao }}</td>
+    </tr>
+    {% endfor %}
+  </table>
+  {% if resultado.paginas > 1 %}{{ paginacao(resultado.pagina, resultado.paginas, resultado.total) }}{% endif %}
+{% endif %}
+{% endblock %}

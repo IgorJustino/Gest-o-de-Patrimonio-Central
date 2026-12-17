@@ -17,3 +17,7 @@ public/*.js
 public/*.js.map
 .wrangler/
 .dev.vars
+
+# Segredos locais
+.env
+*.env

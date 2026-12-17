@@ -145,10 +145,13 @@ export function excluirFonte(id: string, fetchFn: FetchFn = globalThis.fetch): P
 export async function baixarRetratoBytes(
   fonte: string,
   coletaId: number,
+  versao: string,
   fetchFn: FetchFn = globalThis.fetch,
 ): Promise<Uint8Array> {
+  // O servidor marca o retrato como imutável; a impressão do conteúdo no endereço garante que
+  // um id de coleta reaproveitado (ex.: planilha excluída e recriada) não sirva cópia antiga.
   const resposta = await requisicao(
-    `/api/retratos/${encodeURIComponent(fonte)}/${encodeURIComponent(String(coletaId))}`,
+    `/api/retratos/${encodeURIComponent(fonte)}/${encodeURIComponent(String(coletaId))}?v=${encodeURIComponent(versao)}`,
     {},
     fetchFn,
   );

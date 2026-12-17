@@ -22,6 +22,25 @@ export class ErroLeitura extends Error {
 interface LinhaBruta {
   numeroLinha: number;
   celulas: string[];
+  /** Valor numérico original da célula (só XLSX), para datas que a biblioteca não reconheceu. */
+  numeros?: (number | undefined)[];
+}
+
+// Serial de data do Excel (sistema 1900): 1 = 1900-01-01; 60 é o falso 29/02/1900.
+const SERIAL_MAX = 2958465; // 9999-12-31
+
+function serialExcelParaTexto(serial: number): string | null {
+  if (!Number.isFinite(serial) || serial < 1 || serial > SERIAL_MAX) {
+    return null;
+  }
+  const dias = serial < 60 ? serial - 1 : serial - 2;
+  const ms = Math.round(dias * 86_400_000 / 1000) * 1000;
+  return formatarData(new Date(Date.UTC(1900, 0, 1) + ms));
+}
+
+/** Coluna cujo título começa com "Data" (ex.: "Data de incorporação", "Data da Baixa"). */
+function ehColunaData(titulo: string): boolean {
+  return /^data(\s|$)/.test(semAcento(titulo));
 }
 
 function pad2(n: number): string {
@@ -299,9 +318,21 @@ function processarLinhas(
   );
   const todasColunas = nomesColunas(cabecalhoNormalizado);
 
+  // Algumas datas chegam como número porque a biblioteca de XLSX não reconhece o formato
+  // (ex.: "[$-416]d-mmm-yy", padrão do Excel em português). Nas colunas "Data…" convertemos.
+  const colunasData = cabecalhoNormalizado.map((titulo) => ehColunaData(titulo));
   const registros = linhas.slice(indiceCabecalho + 1).map((linha) => ({
     numeroLinha: linha.numeroLinha,
-    celulas: Array.from({ length: largura }, (_, i) => linha.celulas[i] ?? ""),
+    celulas: Array.from({ length: largura }, (_, i) => {
+      const numero = linha.numeros?.[i];
+      if (numero !== undefined && colunasData[i]) {
+        const data = serialExcelParaTexto(numero);
+        if (data !== null) {
+          return data;
+        }
+      }
+      return linha.celulas[i] ?? "";
+    }),
   }));
 
   // Colunas sem título e sem conteúdo são sobras de formatação.
@@ -442,6 +473,7 @@ function converterLinhasXlsx(brutas: unknown[][]): LinhaBruta[] {
   return brutas.map((linha, idx) => ({
     numeroLinha: idx + 1,
     celulas: linha.map((celula) => celulaParaTexto(celula)),
+    numeros: linha.map((celula) => (typeof celula === "number" ? celula : undefined)),
   }));
 }
 

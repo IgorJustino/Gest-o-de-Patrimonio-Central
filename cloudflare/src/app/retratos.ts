@@ -24,12 +24,13 @@ export class GerenciadorRetratos {
     for (const fonte of estado.fontes) {
       if (!fonte.atual) continue;
       const chave = `${fonte.id}:${fonte.atual.id}`;
+      const versao = `${fonte.atual.impressao}-${fonte.atual.concluidaEm ?? ""}`;
       const existente = this.cache.get(chave);
-      if (existente) {
+      if (existente && existente.impressao === fonte.atual.impressao) {
         pendentes.push(Promise.resolve(existente));
       } else {
         pendentes.push(
-          baixarRetratoBytes(fonte.id, fonte.atual.id, fetchFn)
+          baixarRetratoBytes(fonte.id, fonte.atual.id, versao, fetchFn)
             .then((bytes) => descompactar(bytes))
             .then((texto) => {
               const retrato = JSON.parse(texto) as Retrato;

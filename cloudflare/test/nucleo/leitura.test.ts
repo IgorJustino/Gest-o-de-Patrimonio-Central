@@ -322,3 +322,39 @@ describe("leitura", () => {
     expect(leitura.itens).toHaveLength(130000);
   });
 });
+
+describe("datas que chegam como número (formato de data não reconhecido pela biblioteca)", () => {
+  const fonte: Fonte = {
+    id: "cpat",
+    nome: "CPAT",
+    abas: ["Inventário ATIVO"],
+    linhaCabecalho: null,
+    colunas: { patrimonio: ["Número"], descricao: ["Descrição"] },
+  };
+  // Imita a planilha real: a coluna de data usa "[$-416]d-mmm-yy", e a biblioteca devolve o serial.
+  const leitorComSerial = {
+    async nomesAbas() {
+      return ["Inventário ATIVO"];
+    },
+    async linhas() {
+      return [
+        [" "],
+        ["Número", "Descrição", "Data de incorporação", "Data da Baixa", "Valor inicial"],
+        [13, "Mesa", 32782, null, 347],
+        [25, "Estante", 32813.5, "sem data", 180],
+        [43, "Cadeira", 59, null, 10],
+      ];
+    },
+  };
+
+  it("converte o serial do Excel em data só nas colunas 'Data…'", async () => {
+    const r = await lerArquivo("inv.xlsx", new Uint8Array([1]), fonte, leitorComSerial);
+    const [a, b, c] = r.itens;
+    expect(a!.dados["Data de incorporação"]).toBe("1989-10-01");
+    expect(a!.dados["Valor inicial"]).toBe("347");
+    expect(b!.dados["Data de incorporação"]).toBe("1989-11-01 12:00:00");
+    expect(b!.dados["Data da Baixa"]).toBe("sem data");
+    expect(c!.dados["Data de incorporação"]).toBe("1900-02-28");
+    expect(a!.patrimonio).toBe("13");
+  });
+});

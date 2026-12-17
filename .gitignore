@@ -1,3 +1,17 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Dados locais e exemplo
+exemplo/
+dados/
+config.toml
+
+# Cloudflare / Node
 node_modules/
 public/*.js
 public/*.js.map

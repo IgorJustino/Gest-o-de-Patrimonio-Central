@@ -12,7 +12,7 @@
     {
       "binding": "DB",
       "database_name": "central-patrimonio",
-      "database_id": "PREENCHER_NA_IMPLANTACAO",
+      "database_id": "d9850d4e-4a70-4d0d-87ae-37dd38814273",
       "migrations_dir": "migrations"
     }
   ],

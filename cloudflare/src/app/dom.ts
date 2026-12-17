@@ -55,7 +55,14 @@ export function etiquetaSituacao(valor: string): HTMLElement {
   }
   const norm = semAcento(texto);
   let variante = "situacao-outra";
-  if (norm === "bom" || norm === "otimo" || norm === "novo") {
+  if (
+    norm === "bom" ||
+    norm === "boa" ||
+    norm === "otimo" ||
+    norm === "otima" ||
+    norm === "novo" ||
+    norm === "nova"
+  ) {
     variante = "situacao-boa";
   } else if (norm === "regular") {
     variante = "situacao-regular";

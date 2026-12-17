@@ -10,7 +10,6 @@ import { semAcento } from "../../nucleo/normalizacao.js";
 import { CAMPOS, type CampoComparavel } from "../../tipos.js";
 import {
   caixaAviso,
-  criarPaginacao,
   el,
   etiquetaSituacao,
   formatarNumero,
@@ -28,26 +27,52 @@ const TODOS_CAMPOS: readonly CampoComparavel[] = [
   "descricao",
 ];
 
-const COR_XLSX_DIVERGENTE = "#fde2e2";
+const COR_XLSX_DIVERGENTE = "#fff4e0";
 const COR_XLSX_SO_EM = "#fef3c7";
 
-const ROTULO_STATUS: Record<StatusLinha, { icone: string; texto: string; classe: string }> = {
-  igual: { icone: "=", texto: "Igual", classe: "cmp-badge-igual" },
-  divergente: { icone: "≠", texto: "Divergente", classe: "cmp-badge-divergente" },
-  so_a: { icone: "A", texto: "Só em A", classe: "cmp-badge-so-a" },
-  so_b: { icone: "B", texto: "Só em B", classe: "cmp-badge-so-b" },
+const ROTULO_STATUS_XLSX: Record<StatusLinha, string> = {
+  igual: "Igual",
+  divergente: "Com diferença",
+  so_a: "Só em A",
+  so_b: "Só em B",
 };
 
-const CLASSE_LINHA_STATUS: Record<StatusLinha, string> = {
-  igual: "cmp-linha-igual",
-  divergente: "cmp-linha-divergente",
-  so_a: "cmp-linha-so-a",
-  so_b: "cmp-linha-so-b",
-};
+function nomeCurtoFonte(nome: string): string {
+  const idx = nome.indexOf(" - ");
+  if (idx >= 0) {
+    const resto = nome.slice(idx + 3).trim();
+    if (resto) return resto;
+  }
+  return nome.trim();
+}
 
-function formatarPct(parte: number, total: number): string {
-  if (total <= 0) return "0,0%";
-  return `${((parte / total) * 100).toFixed(1).replace(".", ",")}%`;
+/**
+ * Sigla curta para rótulos ("AHAR", "CPAT"): o id da fonte quando é curto; senão a palavra em
+ * maiúsculas do nome; senão o prefixo antes de " - " ("CGPH - Biblioteca" -> "CGPH").
+ */
+function siglaFonte(id: string, nome: string, padrao: "A" | "B"): string {
+  if (/^[a-z0-9]{2,6}$/.test(id)) return id.toUpperCase();
+  const prefixo = nome.includes(" - ") ? nome.slice(0, nome.indexOf(" - ")).trim() : "";
+  const curto = nomeCurtoFonte(nome);
+  const palavras = curto.split(/[\s()[\]/.,:;]+/).filter(Boolean);
+  let melhor = "";
+  for (const palavra of palavras) {
+    if (
+      palavra.length >= 2 &&
+      /^\p{Lu}[\p{Lu}\p{Nd}-]*$/u.test(palavra) &&
+      palavra.length > melhor.length
+    ) {
+      melhor = palavra;
+    }
+  }
+  if (melhor) return melhor;
+  if (/^[\p{Lu}\p{Nd}-]{2,8}$/u.test(prefixo)) return prefixo;
+  return padrao;
+}
+
+function formatarPctInteiro(parte: number, total: number): string {
+  if (total <= 0) return "0%";
+  return `${Math.round((parte / total) * 100)}%`;
 }
 
 function saoCamposPadrao(campos: readonly CampoComparavel[]): boolean {
@@ -55,93 +80,61 @@ function saoCamposPadrao(campos: readonly CampoComparavel[]): boolean {
   return CAMPOS_PADRAO.every((c, i) => campos[i] === c);
 }
 
-function indicesLcsPalavras(a: string[], b: string[]): Set<number> {
-  const m = a.length;
-  const n = b.length;
-  const iguais = new Set<number>();
-
-  if (m === 0 || n === 0) return iguais;
-  if (m * n > 2500) {
-    const conjuntoB = new Set(b);
-    for (let i = 0; i < m; i++) {
-      if (conjuntoB.has(a[i]!)) iguais.add(i);
-    }
-    return iguais;
-  }
-
-  const dp: Uint16Array[] = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
-  for (let i = m - 1; i >= 0; i--) {
-    const linha = dp[i]!;
-    const prox = dp[i + 1]!;
-    for (let j = n - 1; j >= 0; j--) {
-      if (a[i] === b[j]) {
-        linha[j] = (prox[j + 1] ?? 0) + 1;
-      } else {
-        const baixo = prox[j] ?? 0;
-        const dir = linha[j + 1] ?? 0;
-        linha[j] = baixo >= dir ? baixo : dir;
-      }
-    }
-  }
-
-  let i = 0;
-  let j = 0;
-  while (i < m && j < n) {
-    if (a[i] === b[j]) {
-      iguais.add(i);
-      i++;
-      j++;
-    } else if ((dp[i + 1]![j] ?? 0) >= (dp[i]![j + 1] ?? 0)) {
-      i++;
-    } else {
-      j++;
-    }
-  }
-  return iguais;
+function cortarEmPalavra(texto: string, limite: number): string {
+  if (texto.length <= limite) return texto;
+  const corte = texto.lastIndexOf(" ", limite - 1);
+  return `${texto.slice(0, corte > limite / 2 ? corte : limite - 1).trimEnd()}…`;
 }
 
-function renderizarTextoComDiff(texto: string, outroTexto: string): DocumentFragment {
-  const frag = document.createDocumentFragment();
-  const tokensA = texto.split(/(\s+)/);
-  const palavrasA: { idxToken: number; norm: string }[] = [];
-  for (let i = 0; i < tokensA.length; i++) {
-    const t = tokensA[i]!;
-    if (t && !/^\s+$/.test(t)) {
-      palavrasA.push({ idxToken: i, norm: semAcento(t) });
-    }
+/**
+ * Primeira linha = frases iniciais inteiras até ~90 caracteres (ex.: "Armário. Escriba
+ * (Fabricante)."); segunda linha = o resto, encurtado. Nunca quebra no meio de uma frase,
+ * exceto quando a primeira frase sozinha já é longa demais.
+ */
+function dividirDescricao(descricao: string): { principal: string; secundaria: string } {
+  const limpa = descricao.replace(/\s+/g, " ").trim();
+  if (!limpa) return { principal: "", secundaria: "" };
+
+  const frases = limpa.split(/(?<=[.;])\s+/);
+  let principal = "";
+  let usadas = 0;
+  for (const frase of frases) {
+    const candidata = principal ? `${principal} ${frase}` : frase;
+    if (principal && candidata.length > 90) break;
+    principal = candidata;
+    usadas++;
   }
-
-  const palavrasB = outroTexto
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((p) => semAcento(p));
-
-  const iguais = indicesLcsPalavras(
-    palavrasA.map((p) => p.norm),
-    palavrasB,
-  );
-  const tokensIguais = new Set<number>();
-  palavrasA.forEach((p, idxPalavra) => {
-    if (iguais.has(idxPalavra)) {
-      tokensIguais.add(p.idxToken);
-    }
-  });
-
-  for (let i = 0; i < tokensA.length; i++) {
-    const token = tokensA[i]!;
-    if (!token) continue;
-    if (/^\s+$/.test(token) || tokensIguais.has(i)) {
-      frag.appendChild(document.createTextNode(token));
-    } else {
-      frag.appendChild(el("mark", { texto: token }));
-    }
+  if (principal.length > 90) {
+    const resto = limpa.slice(0, 200);
+    return { principal: cortarEmPalavra(resto, 90), secundaria: "" };
   }
-  return frag;
+  const secundaria = frases.slice(usadas).join(" ");
+  return { principal, secundaria: cortarEmPalavra(secundaria, 110) };
+}
+
+function criarIconeTroca(): SVGSVGElement {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("width", "18");
+  svg.setAttribute("height", "18");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", "M7 7h13l-3-3M17 17H4l3 3");
+  svg.appendChild(path);
+  return svg;
 }
 
 function renderizarCelulaCampo(
   campo: CampoComparavel,
   cel: CelulaComparacao | undefined,
+  siglaA: string,
+  siglaB: string,
 ): HTMLTableCellElement {
   if (!cel || cel.estado === "vazio") {
     return el("td", {}, el("span", { classe: "suave", texto: "—" }));
@@ -160,7 +153,7 @@ function renderizarCelulaCampo(
       {},
       campo === "situacao" ? etiquetaSituacao(cel.b) : document.createTextNode(cel.b),
       document.createTextNode(" "),
-      el("span", { classe: "cmp-vazio-lado", texto: "(vazio em A)" }),
+      el("span", { classe: "cmp-vazio-lado", texto: `· vazio em ${siglaA}` }),
     );
   }
 
@@ -170,59 +163,51 @@ function renderizarCelulaCampo(
       {},
       campo === "situacao" ? etiquetaSituacao(cel.a) : document.createTextNode(cel.a),
       document.createTextNode(" "),
-      el("span", { classe: "cmp-vazio-lado", texto: "(vazio em B)" }),
+      el("span", { classe: "cmp-vazio-lado", texto: `· vazio em ${siglaB}` }),
     );
   }
 
-  // estado === "diferente"
   const linhaA = el(
     "div",
-    { classe: "cmp-valor-lado" },
-    el("span", { classe: "cmp-rotulo-lado", texto: "A" }),
-    campo === "situacao"
-      ? etiquetaSituacao(cel.a)
-      : el("span", {}, renderizarTextoComDiff(cel.a, cel.b)),
+    { classe: "cmp-valor-a" },
+    el("span", { classe: "cmp-sigla", texto: siglaA }),
+    campo === "situacao" ? etiquetaSituacao(cel.a) : el("span", { texto: cel.a }),
   );
   const linhaB = el(
     "div",
-    { classe: "cmp-valor-lado" },
-    el("span", { classe: "cmp-rotulo-lado", texto: "B" }),
+    { classe: "cmp-valor-b" },
+    el("span", { classe: "cmp-sigla cmp-sigla-dif", texto: siglaB }),
     campo === "situacao"
       ? etiquetaSituacao(cel.b)
-      : el("span", {}, renderizarTextoComDiff(cel.b, cel.a)),
+      : el("span", { classe: "cmp-realce-dif", texto: cel.b }),
   );
-  return el("td", { classe: "cmp-cel-divergente" }, el("div", { classe: "cmp-par-valores" }, linhaA, linhaB));
+  const classePar = campo === "situacao" ? "cmp-par-valores cmp-par-situacao" : "cmp-par-valores";
+  return el("td", {}, el("div", { classe: classePar }, linhaA, linhaB));
 }
 
-function criarSegmentoBarra(opcoes: {
-  classe: string;
-  nome: string;
-  quantidade: number;
-  total: number;
-  clicavel: boolean;
-  aoClicar?: () => void;
-}): HTMLElement {
-  const { classe, nome, quantidade, total, clicavel, aoClicar } = opcoes;
-  const pct = total > 0 ? (quantidade / total) * 100 : 0;
-  const pctTexto = formatarPct(quantidade, total);
-  const dica = `${nome}: ${formatarNumero(quantidade)} (${pctTexto})`;
-
-  const seg = el(
-    clicavel ? "button" : "div",
-    {
-      classe: `cmp-seg ${classe}`,
-      attrs: clicavel
-        ? { type: "button", "aria-label": dica }
-        : { tabindex: "0", role: "img", "aria-label": dica },
-    },
-    pct >= 10 ? formatarNumero(quantidade) : null,
-    el("span", { classe: "cmp-tooltip", attrs: { role: "tooltip" }, texto: dica }),
-  );
-  seg.style.width = `${pct.toFixed(4)}%`;
-  if (clicavel && aoClicar) {
-    seg.addEventListener("click", aoClicar);
+function renderizarColunaDiferencas(
+  lin: LinhaComparacao,
+  siglaA: string,
+  siglaB: string,
+): HTMLElement {
+  if (lin.status === "divergente") {
+    const n = lin.camposDiferentes.length;
+    return el("span", {
+      classe: "cmp-dif-contagem",
+      texto: n === 1 ? "1 campo" : `${n} campos`,
+    });
   }
-  return seg;
+  if (lin.status === "igual") {
+    return el("span", { classe: "cmp-dif-igual", texto: "Igual" });
+  }
+  const pontoClasse = lin.status === "so_a" ? "cmp-ponto-so-a" : "cmp-ponto-so-b";
+  const sigla = lin.status === "so_a" ? siglaA : siglaB;
+  return el(
+    "span",
+    { classe: "cmp-dif-so" },
+    el("span", { classe: `cmp-ponto ${pontoClasse}` }),
+    `Só em ${sigla}`,
+  );
 }
 
 async function baixarXlsx(
@@ -246,12 +231,22 @@ async function baixarXlsx(
 }
 
 export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): void {
-  container.appendChild(el("h1", { texto: "Comparar planilhas" }));
+  const raiz = el("div", { classe: "cmp-raiz" });
+  raiz.appendChild(
+    el(
+      "div",
+      { classe: "cmp-cabecalho" },
+      el("h1", { texto: "Comparar planilhas" }),
+      el("p", {
+        texto:
+          "Cruzamento pelo número de patrimônio. Acentos, maiúsculas e pontuação não contam como diferença.",
+      }),
+    ),
+  );
+  container.appendChild(raiz);
 
   if (ctx.estado.fontes.length < 2) {
-    container.appendChild(
-      caixaAviso("Configure ao menos duas planilhas para comparar."),
-    );
+    raiz.appendChild(caixaAviso("Configure ao menos duas planilhas para comparar."));
     return;
   }
 
@@ -276,11 +271,14 @@ export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): vo
   selA.value = fonteDefaultA;
   selB.value = fonteDefaultB;
 
-  const btnTrocar = el("button", {
-    classe: "secundario",
-    texto: "Trocar A↔B",
-    attrs: { type: "button" },
-  });
+  const btnTrocar = el(
+    "button",
+    {
+      classe: "secundario cmp-btn-trocar",
+      attrs: { type: "button", "aria-label": "Trocar A e B" },
+    },
+    criarIconeTroca(),
+  );
 
   const camposIniciais = new Set<CampoComparavel>(
     inicial.campos && inicial.campos.length > 0
@@ -294,47 +292,32 @@ export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): vo
   }
 
   const checkboxesCampos = new Map<CampoComparavel, HTMLInputElement>();
-  const areaCampos = el("div", { classe: "cmp-campos" });
+  const fieldsetCampos = el(
+    "fieldset",
+    { classe: "cmp-campos" },
+    el("legend", { texto: "Campos comparados" }),
+  );
   for (const campo of TODOS_CAMPOS) {
     const chk = el("input", { attrs: { type: "checkbox" } }) as HTMLInputElement;
     chk.checked = camposIniciais.has(campo);
     checkboxesCampos.set(campo, chk);
-    const label = el("label", { classe: "marcar" }, chk, CAMPOS[campo]);
-    if (campo === "descricao") {
-      label.appendChild(
-        el("span", {
-          classe: "cmp-dica-campo",
-          texto: "(descrições costumam ser escritas de forma diferente em cada planilha)",
-        }),
-      );
-    }
-    areaCampos.appendChild(label);
+    fieldsetCampos.appendChild(el("label", { classe: "marcar" }, chk, CAMPOS[campo]));
   }
 
   const controles = el(
-    "div",
+    "section",
     { classe: "cmp-controles" },
-    el(
-      "div",
-      { classe: "linha" },
-      el("label", {}, "Planilha A", selA),
-      btnTrocar,
-      el("label", {}, "Planilha B", selB),
-    ),
-    areaCampos,
-    el("p", {
-      classe: "suave",
-      texto:
-        'Cruzamento pelo número de patrimônio (sem zeros à esquerda nem ".0"). ' +
-        "Valores comparados sem distinção de acentos, maiúsculas e pontuação.",
-    }),
+    el("label", { classe: "cmp-select-fonte" }, "Planilha A", selA),
+    btnTrocar,
+    el("label", { classe: "cmp-select-fonte" }, "Planilha B", selB),
+    fieldsetCampos,
   );
-  container.appendChild(controles);
+  raiz.appendChild(controles);
 
-  const areaResultado = el("div");
-  container.appendChild(areaResultado);
+  const areaResultado = el("div", { classe: "cmp-resultado" });
+  raiz.appendChild(areaResultado);
 
-  // "" = itens da planilha A (padrão: esconde os "só em B", que costumam ser a maioria da CPAT);
+  // "" = itens da planilha A (padrão: esconde os "só em B");
   // "todos" = inclui os "só em B".
   let statusFiltro: StatusLinha | "" | "todos" =
     inicial.status === "todos" ||
@@ -353,6 +336,7 @@ export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): vo
 
   let comparacaoAtual: Comparacao | null = null;
   let camposAtuais: CampoComparavel[] = [];
+  let timerBusca: number | null = null;
 
   function obterCamposSelecionados(): CampoComparavel[] {
     const lista: CampoComparavel[] = [];
@@ -380,8 +364,8 @@ export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): vo
     }
   }
 
-  function alternarStatus(novo: StatusLinha): void {
-    statusFiltro = statusFiltro === novo ? "" : novo;
+  function definirStatus(novo: StatusLinha | ""): void {
+    statusFiltro = novo !== "" && statusFiltro === novo ? "" : novo;
     if (statusFiltro !== "" && statusFiltro !== "divergente") {
       campoFiltro = "";
     }
@@ -463,71 +447,119 @@ export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): vo
     const b = selB.value;
     const nomeA = ctx.nomesFontes.get(a) ?? a;
     const nomeB = ctx.nomesFontes.get(b) ?? b;
+    const siglaA = siglaFonte(a, nomeA, "A");
+    const siglaB = siglaFonte(b, nomeB, "B");
+    // Rótulos usam a sigla (curta e inequívoca); o nome completo fica nos seletores.
+    const nomeCurtoA = siglaA;
+    const nomeCurtoB = siglaB;
     const { resumo, porCampo } = comp;
 
-    // 1. Cartões de resumo clicáveis
-    const cartoes = el("div", { classe: "cmp-cartoes" });
-    const defsCartoes: Array<{
-      status: StatusLinha;
-      titulo: string;
-      classe: string;
+    // 1. Faixa única de resumo + barra de proporção
+    const blocosResumo: Array<{
+      chave: StatusLinha | "";
+      rotulo: string;
+      pontoClasse?: string;
       valor: number;
-      base: number;
-      baseDesc: string;
+      sub: string;
     }> = [
       {
-        status: "igual",
-        titulo: "= Iguais",
-        classe: "cmp-cartao-igual",
+        chave: "",
+        rotulo: "Em ambas",
+        valor: resumo.emAmbas,
+        sub: `${formatarPctInteiro(resumo.emAmbas, resumo.totalA)} dos ${formatarNumero(resumo.totalA)} itens de ${nomeCurtoA}`,
+      },
+      {
+        chave: "igual",
+        rotulo: "Iguais",
+        pontoClasse: "cmp-ponto-igual",
         valor: resumo.iguais,
-        base: resumo.emAmbas,
-        baseDesc: "das em ambas",
+        sub: `${formatarPctInteiro(resumo.iguais, resumo.emAmbas)} das em ambas`,
       },
       {
-        status: "divergente",
-        titulo: "≠ Divergentes",
-        classe: "cmp-cartao-divergente",
+        chave: "divergente",
+        rotulo: "Com diferença",
+        pontoClasse: "cmp-ponto-diferente",
         valor: resumo.divergentes,
-        base: resumo.emAmbas,
-        baseDesc: "das em ambas",
+        sub: `${formatarPctInteiro(resumo.divergentes, resumo.emAmbas)} das em ambas`,
       },
       {
-        status: "so_a",
-        titulo: `A Só em A (${nomeA})`,
-        classe: "cmp-cartao-so-a",
+        chave: "so_a",
+        rotulo: `Só em ${nomeCurtoA}`,
+        pontoClasse: "cmp-ponto-so-a",
         valor: resumo.soA,
-        base: resumo.totalA,
-        baseDesc: "de A",
-      },
-      {
-        status: "so_b",
-        titulo: `B Só em B (${nomeB})`,
-        classe: "cmp-cartao-so-b",
-        valor: resumo.soB,
-        base: resumo.totalB,
-        baseDesc: "de B",
+        sub: `sem par em ${nomeCurtoB}`,
       },
     ];
 
-    for (const def of defsCartoes) {
-      const ativo = statusFiltro === def.status;
+    const faixaResumo = el("div", { classe: "cmp-resumo-faixa" });
+    for (const def of blocosResumo) {
+      const ativo = statusFiltro === def.chave;
+      const rotuloEl = def.pontoClasse
+        ? el(
+            "span",
+            { classe: "cmp-resumo-rotulo" },
+            el("span", { classe: `cmp-ponto ${def.pontoClasse}` }),
+            def.rotulo,
+          )
+        : el("span", { classe: "cmp-resumo-rotulo", texto: def.rotulo });
+
+      const subTexto = ativo && def.chave !== "" ? `${def.sub} · filtro ativo` : def.sub;
       const btn = el(
         "button",
         {
-          classe: `cmp-cartao ${def.classe}${ativo ? " ativo" : ""}`,
+          classe: `cmp-resumo-bloco${ativo ? " ativo" : ""}`,
           attrs: { type: "button", "aria-pressed": ativo ? "true" : "false" },
         },
-        el("div", { classe: "cmp-cartao-titulo", texto: def.titulo }),
-        el("div", { classe: "cmp-cartao-valor", texto: formatarNumero(def.valor) }),
-        el("div", {
-          classe: "cmp-cartao-sub",
-          texto: `${formatarPct(def.valor, def.base)} ${def.baseDesc}`,
-        }),
+        rotuloEl,
+        el("span", { classe: "cmp-resumo-valor", texto: formatarNumero(def.valor) }),
+        el("span", { classe: "cmp-resumo-sub", texto: subTexto }),
       );
-      btn.addEventListener("click", () => alternarStatus(def.status));
-      cartoes.appendChild(btn);
+      btn.addEventListener("click", () => definirStatus(def.chave));
+      faixaResumo.appendChild(btn);
     }
-    areaResultado.appendChild(cartoes);
+
+    const barra = el("div", {
+      classe: "cmp-barra",
+      attrs: {
+        role: "img",
+        "aria-label": `Itens de ${nomeCurtoA}: ${formatarNumero(resumo.iguais)} iguais, ${formatarNumero(resumo.divergentes)} com diferença, ${formatarNumero(resumo.soA)} só em ${nomeCurtoA}`,
+      },
+    });
+    const segs: Array<{ classe: string; qtd: number }> = [
+      { classe: "cmp-seg-igual", qtd: resumo.iguais },
+      { classe: "cmp-seg-diferente", qtd: resumo.divergentes },
+      { classe: "cmp-seg-so-a", qtd: resumo.soA },
+    ];
+    for (const s of segs) {
+      if (s.qtd <= 0) continue;
+      const seg = el("div", { classe: `cmp-seg ${s.classe}` });
+      seg.style.flex = `${s.qtd} 1 0`;
+      barra.appendChild(seg);
+    }
+
+    const btnVerSoB = el("button", {
+      classe: "cmp-link-btn",
+      texto: `Ver só em ${nomeCurtoB}`,
+      attrs: { type: "button" },
+    });
+    btnVerSoB.addEventListener("click", () => definirStatus("so_b"));
+
+    const fraseSoB = el(
+      "p",
+      { classe: "cmp-so-b-frase" },
+      `${nomeCurtoB} tem ainda `,
+      el("strong", { texto: formatarNumero(resumo.soB) }),
+      ` itens que não estão em ${nomeCurtoA}. `,
+      btnVerSoB,
+    );
+
+    const secaoResumo = el(
+      "section",
+      { classe: "cmp-resumo", attrs: { "aria-label": "Resumo" } },
+      faixaResumo,
+      el("div", { classe: "cmp-barra-bloco" }, barra, fraseSoB),
+    );
+    areaResultado.appendChild(secaoResumo);
 
     if (resumo.repetidosA > 0 || resumo.repetidosB > 0) {
       areaResultado.appendChild(
@@ -535,7 +567,7 @@ export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): vo
           classe: "suave",
           texto:
             `Repetições de patrimônio ignoradas após a 1ª ocorrência: ` +
-            `${formatarNumero(resumo.repetidosA)} em A, ${formatarNumero(resumo.repetidosB)} em B.`,
+            `${formatarNumero(resumo.repetidosA)} em ${siglaA}, ${formatarNumero(resumo.repetidosB)} em ${siglaB}.`,
         }),
       );
     }
@@ -546,450 +578,359 @@ export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): vo
       );
     }
 
-    // 2. Barra empilhada horizontal (Visão de A + Visão geral A + B)
-    const quadroBarras = el("div", { classe: "cmp-quadro" }, el("h2", { texto: "Distribuição" }));
-    const totalVisaoA = resumo.iguais + resumo.divergentes + resumo.soA;
-    const barraA = el("div", { classe: "cmp-barra" });
-    if (resumo.iguais > 0) {
-      barraA.appendChild(
-        criarSegmentoBarra({
-          classe: "cmp-seg-igual",
-          nome: "Iguais",
-          quantidade: resumo.iguais,
-          total: totalVisaoA,
-          clicavel: true,
-          aoClicar: () => alternarStatus("igual"),
-        }),
-      );
-    }
-    if (resumo.divergentes > 0) {
-      barraA.appendChild(
-        criarSegmentoBarra({
-          classe: "cmp-seg-divergente",
-          nome: "Divergentes",
-          quantidade: resumo.divergentes,
-          total: totalVisaoA,
-          clicavel: true,
-          aoClicar: () => alternarStatus("divergente"),
-        }),
-      );
-    }
-    if (resumo.soA > 0) {
-      barraA.appendChild(
-        criarSegmentoBarra({
-          classe: "cmp-seg-so-a",
-          nome: `Só em A (${nomeA})`,
-          quantidade: resumo.soA,
-          total: totalVisaoA,
-          clicavel: true,
-          aoClicar: () => alternarStatus("so_a"),
-        }),
-      );
-    }
-
-    const textoSoB = el("span", {
-      classe: "suave",
-      texto: `${nomeB} tem ${formatarNumero(resumo.soB)} itens que não estão em ${nomeA}`,
-    });
-
-    quadroBarras.appendChild(
-      el(
-        "div",
-        { classe: "cmp-barra-bloco" },
-        el(
-          "div",
-          { classe: "cmp-barra-titulo" },
-          el("strong", { texto: `Visão de A (${formatarNumero(totalVisaoA)} únicos)` }),
-          textoSoB,
-        ),
-        barraA,
-      ),
-    );
-
-    const totalGeral = totalVisaoA + resumo.soB;
-    const barraGeral = el("div", { classe: "cmp-barra" });
-    if (resumo.iguais > 0) {
-      barraGeral.appendChild(
-        criarSegmentoBarra({
-          classe: "cmp-seg-igual",
-          nome: "Iguais",
-          quantidade: resumo.iguais,
-          total: totalGeral,
-          clicavel: true,
-          aoClicar: () => alternarStatus("igual"),
-        }),
-      );
-    }
-    if (resumo.divergentes > 0) {
-      barraGeral.appendChild(
-        criarSegmentoBarra({
-          classe: "cmp-seg-divergente",
-          nome: "Divergentes",
-          quantidade: resumo.divergentes,
-          total: totalGeral,
-          clicavel: true,
-          aoClicar: () => alternarStatus("divergente"),
-        }),
-      );
-    }
-    if (resumo.soA > 0) {
-      barraGeral.appendChild(
-        criarSegmentoBarra({
-          classe: "cmp-seg-so-a",
-          nome: `Só em A (${nomeA})`,
-          quantidade: resumo.soA,
-          total: totalGeral,
-          clicavel: true,
-          aoClicar: () => alternarStatus("so_a"),
-        }),
-      );
-    }
-    if (resumo.soB > 0) {
-      barraGeral.appendChild(
-        criarSegmentoBarra({
-          classe: "cmp-seg-so-b",
-          nome: `Só em B (${nomeB})`,
-          quantidade: resumo.soB,
-          total: totalGeral,
-          clicavel: true,
-          aoClicar: () => alternarStatus("so_b"),
-        }),
-      );
-    }
-
-    const legenda = el(
-      "div",
-      { classe: "cmp-legenda" },
-      el(
-        "span",
-        { classe: "cmp-legenda-item" },
-        el("span", { classe: "cmp-quadrado cmp-quadrado-igual" }),
-        `Iguais: ${formatarNumero(resumo.iguais)}`,
-      ),
-      el(
-        "span",
-        { classe: "cmp-legenda-item" },
-        el("span", { classe: "cmp-quadrado cmp-quadrado-divergente" }),
-        `Divergentes: ${formatarNumero(resumo.divergentes)}`,
-      ),
-      el(
-        "span",
-        { classe: "cmp-legenda-item" },
-        el("span", { classe: "cmp-quadrado cmp-quadrado-so-a" }),
-        `Só em A: ${formatarNumero(resumo.soA)}`,
-      ),
-      el(
-        "span",
-        { classe: "cmp-legenda-item" },
-        el("span", { classe: "cmp-quadrado cmp-quadrado-so-b" }),
-        `Só em B: ${formatarNumero(resumo.soB)}`,
-      ),
-    );
-
-    quadroBarras.appendChild(
-      el(
-        "div",
-        { classe: "cmp-barra-bloco" },
-        el(
-          "div",
-          { classe: "cmp-barra-titulo" },
-          el("strong", { texto: `Visão completa A + B (${formatarNumero(totalGeral)} únicos)` }),
-        ),
-        barraGeral,
-        legenda,
-      ),
-    );
-    areaResultado.appendChild(quadroBarras);
-
-    // 3. Quadro "Concordância por campo"
+    // 2. Quadro "Diferenças por campo"
     if (camposAtuais.length > 0 && resumo.emAmbas > 0) {
-      const quadroCampos = el(
-        "div",
-        { classe: "cmp-quadro" },
-        el("h2", { texto: "Concordância por campo (itens em ambas)" }),
-      );
-      const lista = el("div", { classe: "cmp-concordancia-lista" });
-
+      const tbodyCampos = el("tbody");
       for (const campo of camposAtuais) {
         const cont = porCampo[campo];
         if (!cont) continue;
         const vazioUmLado = cont.vazioA + cont.vazioB + cont.vazios;
-        const total = cont.iguais + cont.diferentes + vazioUmLado;
+        const baseCampo = cont.iguais + cont.diferentes + vazioUmLado;
+        const pct = baseCampo > 0 ? Math.round((cont.diferentes / baseCampo) * 100) : 0;
 
-        const barraCampo = el("div", { classe: "cmp-barra" });
-        if (cont.iguais > 0) {
-          barraCampo.appendChild(
-            criarSegmentoBarra({
-              classe: "cmp-seg-igual",
-              nome: `${CAMPOS[campo]} — Iguais`,
-              quantidade: cont.iguais,
-              total,
-              clicavel: false,
-            }),
-          );
-        }
-        if (cont.diferentes > 0) {
-          barraCampo.appendChild(
-            criarSegmentoBarra({
-              classe: "cmp-seg-divergente",
-              nome: `${CAMPOS[campo]} — Diferentes`,
-              quantidade: cont.diferentes,
-              total,
-              clicavel: true,
-              aoClicar: () => alternarCampoDivergente(campo),
-            }),
-          );
-        }
-        if (vazioUmLado > 0) {
-          barraCampo.appendChild(
-            criarSegmentoBarra({
-              classe: "cmp-seg-vazio",
-              nome: `${CAMPOS[campo]} — Vazio em um ou ambos`,
-              quantidade: vazioUmLado,
-              total,
-              clicavel: false,
-            }),
-          );
-        }
+        const preenchimento = el("div", { classe: "cmp-trilho-preenchimento" });
+        preenchimento.style.width = `${pct}%`;
 
-        const btnDiv = el("button", {
-          classe: `cmp-btn-div-campo${campoFiltro === campo ? " ativo" : ""}`,
-          texto: `≠ ${formatarNumero(cont.diferentes)} diferentes`,
+        const btnFiltrarCampo = el("button", {
+          classe: "cmp-link-btn",
+          texto: campoFiltro === campo ? "Limpar" : "Filtrar",
           attrs: {
             type: "button",
             "aria-pressed": campoFiltro === campo ? "true" : "false",
           },
         });
-        btnDiv.addEventListener("click", () => alternarCampoDivergente(campo));
+        btnFiltrarCampo.addEventListener("click", () => alternarCampoDivergente(campo));
 
-        const nums = el(
-          "div",
-          { classe: "cmp-concordancia-nums" },
-          el("span", { texto: `= ${formatarNumero(cont.iguais)}` }),
-          btnDiv,
-          el("span", { texto: `vazios: ${formatarNumero(vazioUmLado)}` }),
-        );
-
-        lista.appendChild(
+        tbodyCampos.appendChild(
           el(
-            "div",
-            { classe: "cmp-concordancia-linha" },
-            el("div", { classe: "cmp-concordancia-nome", texto: CAMPOS[campo] }),
-            barraCampo,
-            nums,
+            "tr",
+            {},
+            el("th", { texto: CAMPOS[campo], attrs: { scope: "row" } }),
+            el("td", { classe: "cmp-cel-num", texto: formatarNumero(cont.iguais) }),
+            el("td", { classe: "cmp-cel-num", texto: formatarNumero(cont.diferentes) }),
+            el("td", { classe: "cmp-cel-num suave", texto: formatarNumero(vazioUmLado) }),
+            el(
+              "td",
+              {},
+              el(
+                "div",
+                { classe: "cmp-prop" },
+                el("div", { classe: "cmp-trilho" }, preenchimento),
+                el("span", { classe: "cmp-prop-pct", texto: `${pct}%` }),
+              ),
+            ),
+            el("td", { classe: "cmp-cel-acao" }, btnFiltrarCampo),
           ),
         );
       }
-      quadroCampos.appendChild(lista);
-      areaResultado.appendChild(quadroCampos);
+
+      const tabelaCampos = el(
+        "table",
+        { classe: "f" },
+        el(
+          "thead",
+          {},
+          el(
+            "tr",
+            {},
+            el("th", { classe: "cmp-col-campo", texto: "Campo", attrs: { scope: "col" } }),
+            el("th", { classe: "cmp-col-num cmp-cel-num", texto: "Iguais", attrs: { scope: "col" } }),
+            el("th", {
+              classe: "cmp-col-num-larga cmp-cel-num",
+              texto: "Com diferença",
+              attrs: { scope: "col" },
+            }),
+            el("th", { classe: "cmp-col-vazios cmp-cel-num", texto: "Vazios", attrs: { scope: "col" } }),
+            el("th", {
+              classe: "cmp-col-prop",
+              texto: "Proporção com diferença",
+              attrs: { scope: "col" },
+            }),
+            el("th", { classe: "cmp-col-acao", attrs: { scope: "col" } }, el("br")),
+          ),
+        ),
+        tbodyCampos,
+      );
+
+      areaResultado.appendChild(
+        el(
+          "section",
+          { classe: "cmp-quadro-campos", attrs: { "aria-labelledby": "pc" } },
+          el("h2", { texto: "Diferenças por campo", attrs: { id: "pc" } }),
+          tabelaCampos,
+        ),
+      );
     }
 
-    // 4. Filtros da tabela (busca textual, status, campo divergente)
+    // 3. Barra de filtros + lista/tabela
     const inputBusca = el("input", {
       attrs: {
         type: "search",
-        placeholder: "Filtrar por número, descrição ou valor…",
+        placeholder: "Buscar por número, descrição ou valor",
         value: textoBusca,
       },
     }) as HTMLInputElement;
 
-    const selStatus = el(
-      "select",
-      {},
-      el("option", { texto: `Itens de A (${nomeA})`, attrs: { value: "" } }),
-      el("option", { texto: "Todos, inclusive só em B", attrs: { value: "todos" } }),
-      el("option", { texto: "Divergentes", attrs: { value: "divergente" } }),
-      el("option", { texto: `Só em A (${nomeA})`, attrs: { value: "so_a" } }),
-      el("option", { texto: "Iguais", attrs: { value: "igual" } }),
-      el("option", { texto: `Só em B (${nomeB})`, attrs: { value: "so_b" } }),
-    ) as HTMLSelectElement;
-    selStatus.value = statusFiltro;
+    const grupoSegmentado = el("div", {
+      classe: "cmp-segmentado",
+      attrs: { role: "group", "aria-label": "Status" },
+    });
+    const opcoesStatus: Array<{ valor: StatusLinha | ""; rotulo: string }> = [
+      { valor: "", rotulo: `Itens de ${nomeCurtoA}` },
+      { valor: "divergente", rotulo: "Com diferença" },
+      { valor: "igual", rotulo: "Iguais" },
+      { valor: "so_a", rotulo: `Só em ${nomeCurtoA}` },
+      { valor: "so_b", rotulo: `Só em ${nomeCurtoB}` },
+    ];
+    for (const op of opcoesStatus) {
+      const ativo = statusFiltro === op.valor;
+      const btn = el("button", {
+        classe: `cmp-seg-btn${ativo ? " ativo" : ""}`,
+        texto: op.rotulo,
+        attrs: { type: "button", "aria-pressed": ativo ? "true" : "false" },
+      });
+      btn.addEventListener("click", () => {
+        statusFiltro = op.valor;
+        if (statusFiltro !== "" && statusFiltro !== "divergente") {
+          campoFiltro = "";
+        }
+        paginaAtual = 1;
+        renderizarResultado();
+      });
+      grupoSegmentado.appendChild(btn);
+    }
 
     const selCampoFiltro = el(
       "select",
-      {},
-      el("option", { texto: "Qualquer campo divergente", attrs: { value: "" } }),
+      { classe: "cmp-select-campo", attrs: { "aria-label": "Campo com diferença" } },
+      el("option", { texto: "Qualquer campo", attrs: { value: "" } }),
     ) as HTMLSelectElement;
     for (const c of camposAtuais) {
       selCampoFiltro.appendChild(el("option", { texto: CAMPOS[c], attrs: { value: c } }));
     }
     selCampoFiltro.value = campoFiltro;
 
-    const btnFiltrar = el("button", { texto: "Filtrar", attrs: { type: "submit" } });
-    const formFiltros = el(
+    const barraFiltros = el(
       "form",
-      { classe: "cmp-filtros-tabela" },
-      el("label", {}, "Buscar na comparação", inputBusca),
-      el("label", {}, "Status", selStatus),
-      el("label", {}, "Campo divergente", selCampoFiltro),
-      btnFiltrar,
+      { classe: "cmp-barra-filtros" },
+      el(
+        "label",
+        { classe: "cmp-busca-label" },
+        el("span", { classe: "cmp-sr-only", texto: "Buscar na comparação" }),
+        inputBusca,
+      ),
+      grupoSegmentado,
+      selCampoFiltro,
     );
 
-    if (statusFiltro || campoFiltro || textoBusca) {
-      const btnLimpar = el("button", {
-        classe: "secundario",
-        texto: "Limpar filtros",
-        attrs: { type: "button" },
-      });
-      btnLimpar.addEventListener("click", () => {
-        statusFiltro = "";
-        campoFiltro = "";
-        textoBusca = "";
-        paginaAtual = 1;
-        renderizarResultado();
-      });
-      formFiltros.appendChild(btnLimpar);
+    const areaLista = el("div", { classe: "cmp-lista" });
+    const secaoLista = el("section", { classe: "cmp-lista" }, barraFiltros, areaLista);
+    areaResultado.appendChild(secaoLista);
+
+    function renderizarLista(): void {
+      sincronizarUrl();
+      limparElemento(areaLista);
+
+      const filtradas = filtrarLinhas(comp!);
+      const total = filtradas.length;
+      const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
+      paginaAtual = Math.min(Math.max(1, paginaAtual), totalPaginas);
+      const fatia = filtradas.slice((paginaAtual - 1) * POR_PAGINA, paginaAtual * POR_PAGINA);
+
+      const exportarFiltrado = async () => {
+        const cabecalho: string[] = ["Patrimônio", "Status", "Descrição"];
+        for (const c of camposAtuais) {
+          cabecalho.push(`${CAMPOS[c]} (${nomeA})`, `${CAMPOS[c]} (${nomeB})`);
+        }
+        cabecalho.push("Campos divergentes");
+
+        const linhasXlsx: unknown[][] = [];
+        const coresFundo: Array<Array<string | undefined>> = [];
+
+        for (const lin of filtradas) {
+          const soEm = lin.status === "so_a" || lin.status === "so_b";
+          const corPadrao = soEm ? COR_XLSX_SO_EM : undefined;
+          const desc = lin.itemA?.campos.descricao ?? lin.itemB?.campos.descricao ?? "";
+          const row: unknown[] = [lin.patrimonio, ROTULO_STATUS_XLSX[lin.status], desc];
+          const coresRow: Array<string | undefined> = [corPadrao, corPadrao, corPadrao];
+
+          for (const c of camposAtuais) {
+            const cel = lin.celulas[c];
+            row.push(cel?.a ?? "", cel?.b ?? "");
+            const corCel = cel?.estado === "diferente" ? COR_XLSX_DIVERGENTE : corPadrao;
+            coresRow.push(corCel, corCel);
+          }
+
+          row.push(lin.camposDiferentes.map((c) => CAMPOS[c]).join(", "));
+          coresRow.push(corPadrao);
+
+          linhasXlsx.push(row);
+          coresFundo.push(coresRow);
+        }
+
+        await baixarXlsx(`comparacao-${a}-${b}.xlsx`, cabecalho, linhasXlsx, coresFundo);
+      };
+
+      const criarBotoesPaginacao = (incluirExportar: boolean): HTMLElement => {
+        const grupo = el("div", { classe: "cmp-botoes-acoes" });
+        if (incluirExportar && total > 0) {
+          const btnExp = el("button", {
+            classe: "secundario",
+            texto: "Exportar Excel",
+            attrs: { type: "button" },
+          });
+          btnExp.addEventListener("click", exportarFiltrado);
+          grupo.appendChild(btnExp);
+        }
+        if (paginaAtual > 1) {
+          const btnAnt = el("button", {
+            classe: "secundario",
+            texto: "Página anterior",
+            attrs: { type: "button" },
+          });
+          btnAnt.addEventListener("click", () => {
+            paginaAtual--;
+            renderizarLista();
+          });
+          grupo.appendChild(btnAnt);
+        }
+        if (paginaAtual < totalPaginas) {
+          const btnProx = el("button", {
+            classe: "secundario",
+            texto: "Próxima página",
+            attrs: { type: "button" },
+          });
+          btnProx.addEventListener("click", () => {
+            paginaAtual++;
+            renderizarLista();
+          });
+          grupo.appendChild(btnProx);
+        }
+        return grupo;
+      };
+
+      const contagemEl = el(
+        "span",
+        { classe: "cmp-contagem" },
+        el("strong", { texto: formatarNumero(total) }),
+        ` ${total === 1 ? "item" : "itens"} · página ${paginaAtual} de ${totalPaginas}`,
+      );
+
+      areaLista.appendChild(
+        el("div", { classe: "cmp-barra-acoes" }, contagemEl, criarBotoesPaginacao(true)),
+      );
+
+      const trCab = el(
+        "tr",
+        {},
+        el("th", { classe: "cmp-th-patrimonio", texto: "Patrimônio", attrs: { scope: "col" } }),
+        el("th", { classe: "cmp-th-item", texto: "Item", attrs: { scope: "col" } }),
+      );
+      for (const c of camposAtuais) {
+        trCab.appendChild(el("th", { texto: CAMPOS[c], attrs: { scope: "col" } }));
+      }
+      trCab.appendChild(
+        el("th", { classe: "cmp-th-diferencas", texto: "Diferenças", attrs: { scope: "col" } }),
+      );
+
+      const tbody = el("tbody");
+      if (fatia.length === 0) {
+        tbody.appendChild(
+          el(
+            "tr",
+            {},
+            el("td", {
+              classe: "suave",
+              texto: "Nenhum item corresponde aos filtros atuais.",
+              attrs: { colspan: String(3 + camposAtuais.length) },
+            }),
+          ),
+        );
+      } else {
+        for (const lin of fatia) {
+          const descBruta = lin.itemA?.campos.descricao ?? lin.itemB?.campos.descricao ?? "";
+          const { principal, secundaria } = dividirDescricao(descBruta);
+          const celItem = el("td");
+          if (principal) {
+            celItem.appendChild(el("div", { classe: "cmp-item-principal", texto: principal }));
+            if (secundaria) {
+              celItem.appendChild(el("div", { classe: "cmp-item-secundario", texto: secundaria }));
+            }
+          } else {
+            celItem.appendChild(el("span", { classe: "suave", texto: "—" }));
+          }
+
+          const tr = el(
+            "tr",
+            {},
+            el(
+              "th",
+              { attrs: { scope: "row" } },
+              el("a", { texto: lin.patrimonio, attrs: { href: linkPatrimonio(lin.busca) } }),
+            ),
+            celItem,
+          );
+          for (const c of camposAtuais) {
+            tr.appendChild(renderizarCelulaCampo(c, lin.celulas[c], siglaA, siglaB));
+          }
+          tr.appendChild(el("td", {}, renderizarColunaDiferencas(lin, siglaA, siglaB)));
+          tbody.appendChild(tr);
+        }
+      }
+
+      const tabela = el("table", { classe: "t cmp-tabela" }, el("thead", {}, trCab), tbody);
+      areaLista.appendChild(el("div", { classe: "cmp-tabela-env" }, tabela));
+
+      if (totalPaginas > 1) {
+        areaLista.appendChild(
+          el(
+            "div",
+            { classe: "cmp-barra-acoes" },
+            el("span", {
+              classe: "cmp-contagem",
+              texto: `Página ${paginaAtual} de ${totalPaginas}`,
+            }),
+            criarBotoesPaginacao(false),
+          ),
+        );
+      }
     }
 
-    formFiltros.addEventListener("submit", (e) => {
+    barraFiltros.addEventListener("submit", (e) => {
       e.preventDefault();
+      if (timerBusca !== null) {
+        window.clearTimeout(timerBusca);
+        timerBusca = null;
+      }
       textoBusca = inputBusca.value;
-      statusFiltro = selStatus.value as StatusLinha | "" | "todos";
-      campoFiltro = selCampoFiltro.value as CampoComparavel | "";
       paginaAtual = 1;
-      renderizarResultado();
+      renderizarLista();
     });
 
-    selStatus.addEventListener("change", () => {
-      statusFiltro = selStatus.value as StatusLinha | "" | "todos";
-      if (statusFiltro !== "" && statusFiltro !== "todos" && statusFiltro !== "divergente") {
-        campoFiltro = "";
+    inputBusca.addEventListener("input", () => {
+      if (timerBusca !== null) {
+        window.clearTimeout(timerBusca);
       }
-      paginaAtual = 1;
-      renderizarResultado();
+      timerBusca = window.setTimeout(() => {
+        timerBusca = null;
+        textoBusca = inputBusca.value;
+        paginaAtual = 1;
+        renderizarLista();
+      }, 120);
     });
 
     selCampoFiltro.addEventListener("change", () => {
       campoFiltro = selCampoFiltro.value as CampoComparavel | "";
       if (campoFiltro && statusFiltro !== "divergente") {
         statusFiltro = "divergente";
+        renderizarResultado();
+        return;
       }
       paginaAtual = 1;
-      renderizarResultado();
+      renderizarLista();
     });
 
-    areaResultado.appendChild(formFiltros);
-
-    // 5. Tabela paginada + Exportar Excel
-    const filtradas = filtrarLinhas(comp);
-    const total = filtradas.length;
-    const totalPaginas = Math.max(1, Math.ceil(total / POR_PAGINA));
-    paginaAtual = Math.min(Math.max(1, paginaAtual), totalPaginas);
-    const fatia = filtradas.slice((paginaAtual - 1) * POR_PAGINA, paginaAtual * POR_PAGINA);
-
-    const exportarFiltrado = async () => {
-      const cabecalho: string[] = ["Patrimônio", "Status", "Descrição"];
-      for (const c of camposAtuais) {
-        cabecalho.push(`${CAMPOS[c]} (${nomeA})`, `${CAMPOS[c]} (${nomeB})`);
-      }
-      cabecalho.push("Campos divergentes");
-
-      const linhasXlsx: unknown[][] = [];
-      const coresFundo: Array<Array<string | undefined>> = [];
-
-      for (const lin of filtradas) {
-        const soEm = lin.status === "so_a" || lin.status === "so_b";
-        const corPadrao = soEm ? COR_XLSX_SO_EM : undefined;
-        const desc = lin.itemA?.campos.descricao ?? lin.itemB?.campos.descricao ?? "";
-        const row: unknown[] = [lin.patrimonio, ROTULO_STATUS[lin.status].texto, desc];
-        const coresRow: Array<string | undefined> = [corPadrao, corPadrao, corPadrao];
-
-        for (const c of camposAtuais) {
-          const cel = lin.celulas[c];
-          row.push(cel?.a ?? "", cel?.b ?? "");
-          const corCel = cel?.estado === "diferente" ? COR_XLSX_DIVERGENTE : corPadrao;
-          coresRow.push(corCel, corCel);
-        }
-
-        row.push(lin.camposDiferentes.map((c) => CAMPOS[c]).join(", "));
-        coresRow.push(corPadrao);
-
-        linhasXlsx.push(row);
-        coresFundo.push(coresRow);
-      }
-
-      await baixarXlsx(`comparacao-${a}-${b}.xlsx`, cabecalho, linhasXlsx, coresFundo);
-    };
-
-    areaResultado.appendChild(
-      criarPaginacao({
-        pagina: paginaAtual,
-        totalPaginas,
-        total,
-        aoMudarPagina: (p) => {
-          paginaAtual = p;
-          renderizarResultado();
-        },
-        aoExportar: exportarFiltrado,
-      }),
-    );
-
-    const trCab = el(
-      "tr",
-      {},
-      el("th", { texto: "Patrimônio" }),
-      el("th", { texto: "Status" }),
-      el("th", { texto: "Descrição" }),
-    );
-    for (const c of camposAtuais) {
-      trCab.appendChild(el("th", { texto: CAMPOS[c] }));
-    }
-    const tabela = el("table", {}, trCab);
-
-    if (fatia.length === 0) {
-      tabela.appendChild(
-        el(
-          "tr",
-          {},
-          el("td", {
-            classe: "suave",
-            texto: "Nenhum item corresponde aos filtros atuais.",
-            attrs: { colspan: String(3 + camposAtuais.length) },
-          }),
-        ),
-      );
-    } else {
-      for (const lin of fatia) {
-        const st = ROTULO_STATUS[lin.status];
-        const badge = el("span", {
-          classe: `cmp-badge-status ${st.classe}`,
-          texto: `${st.icone} ${st.texto}`,
-        });
-        const desc = lin.itemA?.campos.descricao ?? lin.itemB?.campos.descricao ?? "";
-        const tr = el(
-          "tr",
-          { classe: CLASSE_LINHA_STATUS[lin.status] },
-          el(
-            "td",
-            {},
-            el("a", { texto: lin.patrimonio, attrs: { href: linkPatrimonio(lin.busca) } }),
-          ),
-          el("td", {}, badge),
-          el("td", { texto: desc }),
-        );
-        for (const c of camposAtuais) {
-          tr.appendChild(renderizarCelulaCampo(c, lin.celulas[c]));
-        }
-        tabela.appendChild(tr);
-      }
-    }
-
-    areaResultado.appendChild(tabela);
-
-    if (totalPaginas > 1) {
-      areaResultado.appendChild(
-        criarPaginacao({
-          pagina: paginaAtual,
-          totalPaginas,
-          total,
-          aoMudarPagina: (p) => {
-            paginaAtual = p;
-            renderizarResultado();
-          },
-          aoExportar: exportarFiltrado,
-        }),
-      );
-    }
+    renderizarLista();
   }
 
   selA.addEventListener("change", () => {

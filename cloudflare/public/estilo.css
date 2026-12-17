@@ -26,11 +26,11 @@
   --linha-fina: #f0f1f6;
 
   /* Índigo Microsoft Teams (Fluent 2) */
-  --destaque: #5b5fc7;
-  --destaque-escuro: #4f52b2;
-  --destaque-suave: #eeeffc;
-  --destaque-borda: #c7caf2;
-  --destaque-grad: linear-gradient(135deg, #5b5fc7 0%, #7b83eb 100%);
+  --destaque: #1f4e8c;
+  --destaque-escuro: #163a69;
+  --destaque-suave: #e8eef7;
+  --destaque-borda: #b9cbe4;
+  --destaque-grad: linear-gradient(135deg, #1f4e8c 0%, #2f6bb8 100%);
 
   --grafite: #1e2227;
   --topbar-altura: 48px;
@@ -49,7 +49,8 @@
   --cmp-diferente: #d97706;
   --cmp-diferente-texto: #92400e;
   --cmp-diferente-realce: #fef3c7;
-  --cmp-so-a: #5b5fc7;
+  --cmp-so-a: #1f4e8c;
+  --sobre-destaque: #ffffff;
   --cmp-so-b-contorno: #94a3b8;
 
   --sombra-sm: 0 1px 2px rgba(30, 34, 39, 0.04), 0 1px 1px rgba(30, 34, 39, 0.02);
@@ -78,11 +79,11 @@
   --linha: #32333e;
   --linha-fina: #2c2d37;
 
-  --destaque: #7b83eb;
-  --destaque-escuro: #6870dc;
-  --destaque-suave: rgba(123, 131, 235, 0.16);
-  --destaque-borda: rgba(123, 131, 235, 0.38);
-  --destaque-grad: linear-gradient(135deg, #6267d6 0%, #8b92f2 100%);
+  --destaque: #6b9be0;
+  --destaque-escuro: #5687d0;
+  --destaque-suave: rgba(107, 155, 224, 0.16);
+  --destaque-borda: rgba(107, 155, 224, 0.38);
+  --destaque-grad: linear-gradient(135deg, #2f6bb8 0%, #5b8fd6 100%);
 
   --grafite: #f5f5f8;
 
@@ -99,7 +100,8 @@
   --cmp-diferente: #f59e0b;
   --cmp-diferente-texto: #fcd34d;
   --cmp-diferente-realce: rgba(245, 158, 11, 0.18);
-  --cmp-so-a: #7b83eb;
+  --cmp-so-a: #6b9be0;
+  --sobre-destaque: #0e1726;
   --cmp-so-b-contorno: #6b7280;
 
   --sombra-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
@@ -214,7 +216,7 @@ a:hover {
   height: 28px;
   border-radius: 8px;
   background: var(--destaque-grad);
-  color: #fff;
+  color: var(--sobre-destaque);
   font-size: 11.5px;
   font-weight: 700;
   letter-spacing: -0.02em;
@@ -222,7 +224,7 @@ a:hover {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  box-shadow: 0 2px 6px rgba(91, 95, 199, 0.35);
+  box-shadow: 0 2px 6px rgba(31, 78, 140, 0.35);
 }
 
 .marca-nome {
@@ -448,8 +450,8 @@ a:hover {
 /* Modo login */
 body.modo-login {
   background:
-    radial-gradient(circle at 20% 20%, rgba(91, 95, 199, 0.14), transparent 45%),
-    radial-gradient(circle at 80% 80%, rgba(123, 131, 235, 0.12), transparent 45%),
+    radial-gradient(circle at 20% 20%, rgba(31, 78, 140, 0.14), transparent 45%),
+    radial-gradient(circle at 80% 80%, rgba(47, 107, 184, 0.12), transparent 45%),
     var(--fundo);
 }
 
@@ -644,7 +646,7 @@ button,
   border-radius: var(--raio);
   border: 1px solid var(--destaque);
   background: var(--destaque);
-  color: #fff;
+  color: var(--sobre-destaque);
   cursor: pointer;
   text-decoration: none;
   display: inline-flex;
@@ -659,7 +661,7 @@ button:hover:not(:disabled),
 .botao:hover:not(:disabled) {
   background: var(--destaque-escuro);
   border-color: var(--destaque-escuro);
-  color: #fff;
+  color: var(--sobre-destaque);
   text-decoration: none;
 }
 
@@ -1309,7 +1311,7 @@ details > .tabela-env {
   border-radius: 9px;
   background: var(--destaque-grad);
   border: 0;
-  box-shadow: 0 3px 10px rgba(91, 95, 199, 0.28);
+  box-shadow: 0 3px 10px rgba(31, 78, 140, 0.28);
 }
 
 .cartao-login button[type="submit"]:hover:not(:disabled) {
@@ -1362,7 +1364,7 @@ details > .tabela-env {
 
 .passo.ativo .passo-num {
   background: var(--destaque);
-  color: #fff;
+  color: var(--sobre-destaque);
 }
 
 .passo.concluido {
@@ -1829,7 +1831,7 @@ table.f td.cmp-cel-acao {
 .cmp-seg-btn.ativo,
 .cmp-seg-btn.ativo:hover:not(:disabled) {
   background: var(--destaque);
-  color: #fff;
+  color: var(--sobre-destaque);
 }
 
 .cmp-select-campo {

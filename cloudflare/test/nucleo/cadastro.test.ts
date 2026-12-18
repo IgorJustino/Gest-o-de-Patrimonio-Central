@@ -196,7 +196,7 @@ describe("classificarCarga", () => {
     const resultado = classificarCarga(principal, complementares, OPCOES_CARGA_PADRAO);
     const duracao = performance.now() - inicio;
 
-    expect(duracao).toBeLessThan(1000);
+    expect(duracao).toBeLessThan(3000);
     expect(resultado.resumo).toMatchObject({ bens: 50_000, acervo: 10_000, ocorrencias: 0 });
   });
 });

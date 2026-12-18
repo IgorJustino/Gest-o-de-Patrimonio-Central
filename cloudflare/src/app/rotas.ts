@@ -6,6 +6,10 @@ export type NomeTela =
   | "alteracoes"
   | "enviar"
   | "coletas"
+  | "cadastro"
+  | "bem"
+  | "carga"
+  | "ocorrencias"
   | "planilhas";
 
 export type Rota =
@@ -25,7 +29,25 @@ export type Rota =
   | { tela: "alteracoes"; fonte?: string; tipo?: string; coleta?: number; pagina?: number }
   | { tela: "enviar" }
   | { tela: "coletas" }
+  | { tela: "cadastro"; q?: string; filtro?: string; pagina?: number }
+  | { tela: "bem"; numero: string }
+  | { tela: "carga" }
+  | { tela: "ocorrencias"; tipo?: string; fonte?: string; pagina?: number }
   | { tela: "planilhas" };
+
+function inteiroPositivo(valor: string | null): number | undefined {
+  if (!valor || !/^\d+$/.test(valor.trim())) return;
+  const numero = Number(valor);
+  if (Number.isSafeInteger(numero) && numero >= 1) return numero;
+}
+
+function decodificarSegmento(codificado: string): string {
+  try {
+    return decodeURIComponent(codificado);
+  } catch {
+    return codificado;
+  }
+}
 
 export function analisarHash(hashBruto: string): Rota {
   const semSustenido = hashBruto.startsWith("#") ? hashBruto.slice(1) : hashBruto;
@@ -45,7 +67,7 @@ export function analisarHash(hashBruto: string): Rota {
     const campo = params.get("campo")?.trim();
     const camposStr = params.get("campos")?.trim();
     const q = params.get("q")?.trim();
-    const paginaStr = params.get("pagina")?.trim();
+    const pagina = inteiroPositivo(params.get("pagina"));
     if (a) rota.a = a;
     if (b) rota.b = b;
     if (status) rota.status = status;
@@ -55,45 +77,58 @@ export function analisarHash(hashBruto: string): Rota {
       if (lista.length > 0) rota.campos = lista;
     }
     if (q) rota.q = q;
-    if (paginaStr && /^\d+$/.test(paginaStr)) {
-      const p = Number(paginaStr);
-      if (Number.isSafeInteger(p) && p >= 1) rota.pagina = p;
-    }
+    if (pagina !== undefined) rota.pagina = pagina;
     return rota;
   }
   if (caminho === "/enviar") return { tela: "enviar" };
   if (caminho === "/coletas") return { tela: "coletas" };
   if (caminho === "/planilhas") return { tela: "planilhas" };
+  if (caminho === "/carga") return { tela: "carga" };
+
+  if (caminho === "/cadastro") {
+    const params = new URLSearchParams(queryBruta);
+    const rota: Rota = { tela: "cadastro" };
+    const q = params.get("q")?.trim();
+    const filtro = params.get("filtro")?.trim();
+    const pagina = inteiroPositivo(params.get("pagina"));
+    if (q) rota.q = q;
+    if (filtro) rota.filtro = filtro;
+    if (pagina !== undefined) rota.pagina = pagina;
+    return rota;
+  }
+
+  if (caminho === "/ocorrencias") {
+    const params = new URLSearchParams(queryBruta);
+    const rota: Rota = { tela: "ocorrencias" };
+    const tipo = params.get("tipo")?.trim();
+    const fonte = params.get("fonte")?.trim();
+    const pagina = inteiroPositivo(params.get("pagina"));
+    if (tipo) rota.tipo = tipo;
+    if (fonte) rota.fonte = fonte;
+    if (pagina !== undefined) rota.pagina = pagina;
+    return rota;
+  }
 
   if (caminho === "/alteracoes") {
     const params = new URLSearchParams(queryBruta);
     const rota: Rota = { tela: "alteracoes" };
     const fonte = params.get("fonte")?.trim();
     const tipo = params.get("tipo")?.trim();
-    const coletaStr = params.get("coleta")?.trim();
-    const paginaStr = params.get("pagina")?.trim();
+    const coleta = inteiroPositivo(params.get("coleta"));
+    const pagina = inteiroPositivo(params.get("pagina"));
     if (fonte) rota.fonte = fonte;
     if (tipo) rota.tipo = tipo;
-    if (coletaStr && /^\d+$/.test(coletaStr)) {
-      const n = Number(coletaStr);
-      if (Number.isSafeInteger(n) && n >= 1) rota.coleta = n;
-    }
-    if (paginaStr && /^\d+$/.test(paginaStr)) {
-      const p = Number(paginaStr);
-      if (Number.isSafeInteger(p) && p >= 1) rota.pagina = p;
-    }
+    if (coleta !== undefined) rota.coleta = coleta;
+    if (pagina !== undefined) rota.pagina = pagina;
     return rota;
   }
 
   if (caminho.startsWith("/patrimonio/")) {
-    const codificado = caminho.slice("/patrimonio/".length);
-    let busca = codificado;
-    try {
-      busca = decodeURIComponent(codificado);
-    } catch {
-      busca = codificado;
-    }
-    return { tela: "patrimonio", busca };
+    return { tela: "patrimonio", busca: decodificarSegmento(caminho.slice("/patrimonio/".length)) };
+  }
+
+  if (caminho.startsWith("/bem/")) {
+    return { tela: "bem", numero: decodificarSegmento(caminho.slice("/bem/".length)) };
   }
 
   return { tela: "buscar" };
@@ -101,6 +136,26 @@ export function analisarHash(hashBruto: string): Rota {
 
 export function linkPatrimonio(busca: string): string {
   return `#/patrimonio/${encodeURIComponent(busca)}`;
+}
+
+export function linkBem(numero: string): string {
+  return `#/bem/${encodeURIComponent(numero)}`;
+}
+
+export function linkCadastro(filtro: { q?: string; filtro?: string; pagina?: number } = {}): string {
+  const params = new URLSearchParams();
+  if (filtro.q) params.set("q", filtro.q);
+  if (filtro.filtro) params.set("filtro", filtro.filtro);
+  if (filtro.pagina && filtro.pagina > 1) params.set("pagina", String(filtro.pagina));
+  return params.size ? `#/cadastro?${params}` : "#/cadastro";
+}
+
+export function linkOcorrencias(filtro: { tipo?: string; fonte?: string; pagina?: number } = {}): string {
+  const params = new URLSearchParams();
+  if (filtro.tipo) params.set("tipo", filtro.tipo);
+  if (filtro.fonte) params.set("fonte", filtro.fonte);
+  if (filtro.pagina && filtro.pagina > 1) params.set("pagina", String(filtro.pagina));
+  return params.size ? `#/ocorrencias?${params}` : "#/ocorrencias";
 }
 
 export function linkComparar(filtro: {

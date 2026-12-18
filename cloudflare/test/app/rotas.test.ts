@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   analisarHash,
   linkAlteracoes,
+  linkBem,
+  linkCadastro,
   linkComparar,
+  linkOcorrencias,
   linkPatrimonio,
 } from "../../src/app/rotas.js";
 
@@ -15,6 +18,9 @@ describe("rotas por hash", () => {
     expect(analisarHash("#/comparar")).toEqual({ tela: "comparar" });
     expect(analisarHash("#/enviar")).toEqual({ tela: "enviar" });
     expect(analisarHash("#/coletas")).toEqual({ tela: "coletas" });
+    expect(analisarHash("#/cadastro")).toEqual({ tela: "cadastro" });
+    expect(analisarHash("#/carga")).toEqual({ tela: "carga" });
+    expect(analisarHash("#/ocorrencias")).toEqual({ tela: "ocorrencias" });
     expect(analisarHash("#/planilhas")).toEqual({ tela: "planilhas" });
   });
 
@@ -44,6 +50,32 @@ describe("rotas por hash", () => {
     expect(
       linkAlteracoes({ fonte: "cpat", tipo: "incluido", coleta: 5, pagina: 2 }),
     ).toBe("#/alteracoes?fonte=cpat&tipo=incluido&coleta=5&pagina=2");
+  });
+
+  it("preserva caracteres reservados no número da ficha", () => {
+    const numero = "/CGPH-Á/9? A#%/";
+    expect(linkBem(numero)).toBe("#/bem/%2FCGPH-%C3%81%2F9%3F%20A%23%25%2F");
+    expect(analisarHash(linkBem(numero))).toEqual({ tela: "bem", numero });
+    expect(analisarHash("#/bem/00012")).toEqual({ tela: "bem", numero: "00012" });
+    expect(analisarHash("#/bem/123/")).toEqual({ tela: "bem", numero: "123" });
+    expect(analisarHash("#/bem/1%ZZ")).toEqual({ tela: "bem", numero: "1%ZZ" });
+    expect(analisarHash("#/bem/")).toEqual({ tela: "buscar" });
+  });
+
+  it("analisa e gera busca, filtro e página do cadastro", () => {
+    const filtro = { q: "Sala Á/1 & 2", filtro: "acervo_sem_complemento", pagina: 4 };
+    expect(linkCadastro(filtro)).toBe("#/cadastro?q=Sala+%C3%81%2F1+%26+2&filtro=acervo_sem_complemento&pagina=4");
+    expect(analisarHash(linkCadastro(filtro))).toEqual({ tela: "cadastro", ...filtro });
+    expect(linkCadastro({ pagina: 1 })).toBe("#/cadastro");
+    expect(analisarHash("#/cadastro?q=++&pagina=9007199254740992")).toEqual({ tela: "cadastro" });
+  });
+
+  it("analisa e gera tipo, fonte e página das ocorrências", () => {
+    const filtro = { tipo: "ausente_principal", fonte: "biblioteca-cgph", pagina: 2 };
+    expect(linkOcorrencias(filtro)).toBe("#/ocorrencias?tipo=ausente_principal&fonte=biblioteca-cgph&pagina=2");
+    expect(analisarHash(linkOcorrencias(filtro))).toEqual({ tela: "ocorrencias", ...filtro });
+    expect(linkOcorrencias({ fonte: "cpat", pagina: 1 })).toBe("#/ocorrencias?fonte=cpat");
+    expect(analisarHash("#/ocorrencias?fonte=cpat&pagina=-1")).toEqual({ tela: "ocorrencias", fonte: "cpat" });
   });
 
   it("analisa e gera filtros de comparação", () => {

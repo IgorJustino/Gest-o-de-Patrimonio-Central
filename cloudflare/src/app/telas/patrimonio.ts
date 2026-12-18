@@ -12,6 +12,7 @@ import {
   formatarData,
   limparElemento,
 } from "../dom.js";
+import { linkBem } from "../rotas.js";
 import type { ContextoApp } from "./comum.js";
 
 const CAMPOS_COMPARAVEIS: readonly CampoComparavel[] = [
@@ -40,7 +41,11 @@ export async function renderizarPatrimonio(
         itens.length > 0
           ? `Encontrado em ${itens.length} ${itens.length === 1 ? "registro" : "registros"} na coleta atual`
           : "Não localizado na coleta atual",
-      acoes: [btnVoltar],
+      acoes: [btnVoltar, el("a", {
+        classe: "botao compacto",
+        texto: "Ver no cadastro",
+        attrs: { href: linkBem(buscaBruta) },
+      })],
     }),
   );
 

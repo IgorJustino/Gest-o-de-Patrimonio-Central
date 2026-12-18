@@ -5,6 +5,8 @@ import { GerenciadorRetratos } from "./retratos.js";
 import { analisarHash, type NomeTela } from "./rotas.js";
 import { renderizarAlteracoes } from "./telas/alteracoes.js";
 import { renderizarBuscar } from "./telas/buscar.js";
+import { renderizarCadastro } from "./telas/cadastro.js";
+import { renderizarCarga } from "./telas/carga.js";
 import { renderizarColetas } from "./telas/coletas.js";
 import { renderizarComparar } from "./telas/comparar.js";
 import {
@@ -14,6 +16,8 @@ import {
 } from "./telas/comum.js";
 import { renderizarEntrar } from "./telas/entrar.js";
 import { renderizarEnviar } from "./telas/enviar.js";
+import { renderizarFichaBem } from "./telas/ficha-bem.js";
+import { renderizarOcorrencias } from "./telas/ocorrencias.js";
 import { renderizarPatrimonio } from "./telas/patrimonio.js";
 import { renderizarPlanilhas } from "./telas/planilhas.js";
 
@@ -72,7 +76,9 @@ function atualizarResumoSidebar(estado: Estado | null): void {
 }
 
 function atualizarNavegacao(tela: NomeTela): void {
-  const ativa = tela === "patrimonio" ? "buscar" : tela;
+  let ativa = tela;
+  if (tela === "patrimonio") ativa = "buscar";
+  if (tela === "bem") ativa = "cadastro";
   for (const link of navegacao.querySelectorAll("a[data-rota]")) {
     link.classList.toggle("ativo", link.getAttribute("data-rota") === ativa);
   }
@@ -185,6 +191,18 @@ async function renderizarRota(): Promise<void> {
       break;
     case "coletas":
       await renderizarColetas(conteudo, ctx);
+      break;
+    case "cadastro":
+      await renderizarCadastro(conteudo, ctx, rota);
+      break;
+    case "bem":
+      await renderizarFichaBem(conteudo, ctx, rota.numero);
+      break;
+    case "carga":
+      renderizarCarga(conteudo, ctx);
+      break;
+    case "ocorrencias":
+      await renderizarOcorrencias(conteudo, ctx, rota);
       break;
     case "planilhas":
       renderizarPlanilhas(conteudo, ctx);

@@ -1436,6 +1436,42 @@ details > .tabela-env {
   color: var(--suave);
 }
 
+.kpi-valor-texto {
+  font-size: 14px;
+}
+
+.selos-bem,
+.carga-complementares {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.carga-controles {
+  margin-inline: 0;
+  min-inline-size: 0;
+}
+
+.carga-grupo-fontes {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.carga-grupo-fontes legend {
+  padding: 0;
+  color: var(--suave);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.progresso-carga {
+  display: block;
+  width: min(100%, 420px);
+  accent-color: var(--destaque);
+}
+
 /* ==========================================================================
    Tela Comparar
    ========================================================================== */

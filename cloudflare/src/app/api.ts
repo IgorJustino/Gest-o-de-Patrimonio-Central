@@ -1,4 +1,7 @@
-import type { Alteracao, Coleta, Estado, Fonte, TipoAlteracao } from "../tipos.js";
+import type {
+  Alteracao, BemCadastro, BemCarga, Carga, Coleta, Estado, EventoBem, Fonte,
+  NumeroVago, Ocorrencia, OcorrenciaCarga, TipoAlteracao,
+} from "../tipos.js";
 
 export type FetchFn = typeof fetch;
 
@@ -51,6 +54,54 @@ export interface FiltroAlteracoes {
   coleta?: number | null;
   busca?: string;
   pagina?: number;
+}
+
+export type DadosCriarCarga = Pick<
+  Carga, "fontePrincipal" | "coletaPrincipal" | "complementares" | "bens" | "vagos" | "ocorrencias"
+>;
+
+export interface FiltroCadastro {
+  q?: string;
+  filtro?: string;
+  pagina?: number;
+}
+
+export interface FiltroOcorrencias {
+  carga?: number;
+  tipo?: string;
+  fonte?: string;
+  pagina?: number;
+}
+
+interface PaginacaoCadastro {
+  total: number;
+  pagina: number;
+  totalPaginas: number;
+}
+
+export interface RespostaCadastro extends PaginacaoCadastro {
+  bens: BemCadastro[];
+}
+
+export interface ResumoCadastro {
+  bens: number;
+  acervo: number;
+  presentes: number;
+  ausentes: number;
+  vagos: number;
+  ocorrencias: number;
+  ultimaCarga: Carga | null;
+}
+
+export interface RespostaBem {
+  bem: BemCadastro | null;
+  vago: boolean;
+  eventos: EventoBem[];
+  ocorrencias: Ocorrencia[];
+}
+
+export interface RespostaOcorrencias extends PaginacaoCadastro {
+  ocorrencias: Ocorrencia[];
 }
 
 const METODOS_MUTAVEIS = new Set(["POST", "PUT", "DELETE"]);
@@ -285,4 +336,80 @@ export async function exportarAlteracoes(
   const dados = (await resposta.json()) as { alteracoes: AlteracaoConsulta[]; truncado?: boolean };
   const truncado = resposta.headers.get("X-Truncado") === "1" || Boolean(dados.truncado);
   return { alteracoes: dados.alteracoes, truncado };
+}
+
+export function listarCargas(fetchFn: FetchFn = globalThis.fetch): Promise<{ cargas: Carga[] }> {
+  return requisicaoJson("/api/cargas", {}, fetchFn);
+}
+
+export function criarCarga(dados: DadosCriarCarga, fetchFn: FetchFn = globalThis.fetch): Promise<{ id: number }> {
+  return requisicaoJson("/api/cargas", { method: "POST", body: dados }, fetchFn);
+}
+
+export function enviarItensCarga(
+  id: number,
+  lote: { bens: BemCarga[]; vagos: NumeroVago[] },
+  fetchFn: FetchFn = globalThis.fetch,
+): Promise<{ inseridos: number }> {
+  return requisicaoJson(`/api/cargas/${id}/itens`, { method: "POST", body: lote }, fetchFn);
+}
+
+export function enviarOcorrenciasCarga(
+  id: number,
+  ocorrencias: OcorrenciaCarga[],
+  fetchFn: FetchFn = globalThis.fetch,
+): Promise<{ inseridas: number }> {
+  return requisicaoJson(`/api/cargas/${id}/ocorrencias`, { method: "POST", body: { ocorrencias } }, fetchFn);
+}
+
+export function concluirCarga(id: number, fetchFn: FetchFn = globalThis.fetch): Promise<Carga> {
+  return requisicaoJson(`/api/cargas/${id}/concluir`, { method: "POST" }, fetchFn);
+}
+
+export function descartarCarga(id: number, fetchFn: FetchFn = globalThis.fetch): Promise<{ ok: boolean }> {
+  return requisicaoJson(`/api/cargas/${id}/descartar`, { method: "POST" }, fetchFn);
+}
+
+export function listarCadastro(
+  filtro: FiltroCadastro = {},
+  fetchFn: FetchFn = globalThis.fetch,
+): Promise<RespostaCadastro> {
+  const params = new URLSearchParams();
+  if (filtro.q) params.set("q", filtro.q);
+  if (filtro.filtro) params.set("filtro", filtro.filtro);
+  if (filtro.pagina && filtro.pagina > 1) params.set("pagina", String(filtro.pagina));
+  return requisicaoJson(`/api/cadastro${params.size ? `?${params}` : ""}`, {}, fetchFn);
+}
+
+export function obterResumoCadastro(fetchFn: FetchFn = globalThis.fetch): Promise<ResumoCadastro> {
+  return requisicaoJson("/api/cadastro/resumo", {}, fetchFn);
+}
+
+export function obterBem(numero: string, fetchFn: FetchFn = globalThis.fetch): Promise<RespostaBem> {
+  // Um espaço evita a normalização de segmentos "." e ".." pelo navegador. A busca o remove.
+  const consulta = numero === "." || numero === ".." ? `${numero} ` : numero;
+  return requisicaoJson(`/api/bens/${encodeURIComponent(consulta)}`, {}, fetchFn);
+}
+
+function montarQueryOcorrencias(filtro: FiltroOcorrencias, incluirPagina: boolean): string {
+  const params = new URLSearchParams();
+  if (filtro.carga) params.set("carga", String(filtro.carga));
+  if (filtro.tipo) params.set("tipo", filtro.tipo);
+  if (filtro.fonte) params.set("fonte", filtro.fonte);
+  if (incluirPagina && filtro.pagina && filtro.pagina > 1) params.set("pagina", String(filtro.pagina));
+  return params.size ? `?${params}` : "";
+}
+
+export function listarOcorrencias(
+  filtro: FiltroOcorrencias = {},
+  fetchFn: FetchFn = globalThis.fetch,
+): Promise<RespostaOcorrencias> {
+  return requisicaoJson(`/api/ocorrencias${montarQueryOcorrencias(filtro, true)}`, {}, fetchFn);
+}
+
+export function exportarOcorrencias(
+  filtro: FiltroOcorrencias = {},
+  fetchFn: FetchFn = globalThis.fetch,
+): Promise<{ ocorrencias: Ocorrencia[] }> {
+  return requisicaoJson(`/api/ocorrencias/exportar${montarQueryOcorrencias(filtro, false)}`, {}, fetchFn);
 }

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 import psycopg
 
@@ -27,7 +27,7 @@ def aplicar_migracoes(
 
     with psycopg.connect(url, autocommit=False, prepare_threshold=None) as conn:
         with conn.cursor() as cur:
-            cur.execute("SELECT pg_advisory_lock(%s)", (LOCK_MIGRACAO_ID,))
+            cur.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_MIGRACAO_ID,))
             try:
                 cur.execute(
                     """
@@ -56,12 +56,6 @@ def aplicar_migracoes(
             except Exception:
                 conn.rollback()
                 raise
-            finally:
-                try:
-                    cur.execute("SELECT pg_advisory_unlock(%s)", (LOCK_MIGRACAO_ID,))
-                    conn.commit()
-                except Exception:
-                    pass
 
     return aplicadas
 

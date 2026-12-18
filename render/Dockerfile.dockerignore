@@ -11,3 +11,10 @@ exemplo
 dados
 cloudflare/public/*.js
 cloudflare/public/*.map
+**/.venv
+**/.env
+**/.env.*
+**/.dev.vars
+cloudflare/.wrangler
+**/.pytest_cache
+**/.ruff_cache

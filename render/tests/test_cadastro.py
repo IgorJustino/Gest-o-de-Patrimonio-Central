@@ -5,6 +5,7 @@ from __future__ import annotations
 from urllib.parse import quote
 
 import psycopg
+from app import cadastro
 
 from .test_api import _SessaoHelper
 
@@ -310,7 +311,29 @@ def test_cadastro_filtros_busca_ordenacao_e_paginacao(app_factory) -> None:
     assert _consultar(s, "/api/bens/" + quote("CGPH-Á/9", safe=""))["bem"]["numero"] == "cgph-a/9"
 
 
-def test_ocorrencias_filtros_paginacao_e_exportacao(app_factory) -> None:
+def test_busca_bens_trata_simbolos_como_separadores(app_factory) -> None:
+    assert cadastro._escapar_like(r"100%_a\b") == r"100\%\_a\\b"
+    s = _SessaoHelper(app_factory())
+    coleta = _publicar_coleta(s)
+    descricoes = ["Carga 1000", "Mesa sala 1", "Armario"]
+    bens = [
+        _bem(
+            str(numero), campos={"descricao": descricao}, dados={"Descrição": descricao},
+            textoBusca=cadastro._sem_acento(descricao),
+        )
+        for numero, descricao in enumerate(descricoes, start=1)
+    ]
+    carga = _criar_carga(s, coleta, bens=len(bens))
+    _enviar_itens(s, carga, bens=bens)
+    _concluir(s, carga)
+
+    # Como na busca do navegador, "%" e "_" viram espaço na normalização e nunca chegam como curinga.
+    for busca, esperado in [("100%", ["1"]), ("sala_1", ["2"]), ("%", []), ("_", [])]:
+        resposta = _consultar(s, "/api/cadastro?q=" + quote(busca))
+        assert [bem["numero"] for bem in resposta["bens"]] == esperado, busca
+
+
+def test_ocorrencias_filtros_paginacao_e_exportacao(app_factory, monkeypatch) -> None:
     s = _SessaoHelper(app_factory())
     coleta = _publicar_coleta(s)
     complementar = _publicar_coleta(s, "ahar")
@@ -345,12 +368,23 @@ def test_ocorrencias_filtros_paginacao_e_exportacao(app_factory) -> None:
     assert len(pagina1["ocorrencias"]) == 50
     pagina2 = _consultar(s, f"/api/ocorrencias?{filtros}&pagina=2")
     assert len(pagina2["ocorrencias"]) == 1 and pagina2["pagina"] == 2
-    exportadas = _consultar(s, f"/api/ocorrencias/exportar?{filtros}")["ocorrencias"]
+    caminho = f"/api/ocorrencias/exportar?{filtros}"
+    resposta = s.req_json(caminho, "GET")
+    assert resposta.status_code == 200
+    assert "X-Truncado" not in resposta.headers
+    assert resposta.get_json()["truncado"] is False
+    exportadas = resposta.get_json()["ocorrencias"]
     assert exportadas == pagina1["ocorrencias"] + pagina2["ocorrencias"]
     assert exportadas == [
         {**esperada, "id": obtida["id"], "carga": carga}
         for esperada, obtida in zip(coincidencias, exportadas, strict=True)
     ]
+
+    monkeypatch.setattr(cadastro, "LIMITE_EXPORTACAO_OCORRENCIAS", 1)
+    resposta = s.req_json(caminho, "GET")
+    assert resposta.status_code == 200
+    assert resposta.headers["X-Truncado"] == "1"
+    assert resposta.get_json() == {"ocorrencias": exportadas[:1], "truncado": True}
 
 
 def test_protecoes_ids_lotes_e_repetidos(app_factory) -> None:

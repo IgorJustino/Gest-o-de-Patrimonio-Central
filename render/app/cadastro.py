@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import re
 import unicodedata
-from typing import Any, Callable
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
 
-from flask import Flask, Request, Response, request
 import psycopg
+from flask import Flask, Request, Response, request
 from psycopg.types.json import Jsonb
 from werkzeug.routing import PathConverter
 
@@ -28,6 +29,8 @@ from .http_util import (
 MAX_ITENS_CHAMADA = 1000
 POR_PAGINA = 50
 LIMITE_CARGAS = 200
+LIMITE_EXPORTACAO_OCORRENCIAS = 20000
+MAX_TERMOS_BUSCA = 20
 LIMITE_NUMERO = 255
 LOCK_CONCLUSAO_CADASTRO = 839201476
 CAMPOS_COMPARAVEIS = CAMPOS_VALIDOS - {"patrimonio"}
@@ -81,8 +84,12 @@ def _chave_busca(texto: str) -> str:
     return _limpar(_sem_marcas(texto.lower().replace("ß", "ss"), "NFD")) or texto
 
 
+def _escapar_like(termo: str) -> str:
+    return termo.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 def _iso_utc(momento: datetime) -> str:
-    return momento.astimezone(timezone.utc).isoformat().replace("+00:00", "Z")
+    return momento.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def _mapear_carga(carga: dict[str, Any]) -> dict[str, Any]:
@@ -606,7 +613,7 @@ def tratar_concluir_carga(carga_id: int) -> Response:
         if not _contagens_conferem(cur, carga):
             return erro_json("As contagens recebidas divergem das declaradas para a carga.", 400)
 
-        momento = datetime.now(timezone.utc)
+        momento = datetime.now(UTC)
         contagens = _atualizar_cadastro(cur, carga_id, momento)
         cur.execute("DELETE FROM carga_item WHERE carga = %s", (carga_id,))
         cur.execute(
@@ -699,10 +706,12 @@ def tratar_listar_cadastro(req: Request) -> Response:
     parametros: list[Any] = []
     if _limpar(q):
         parametros.append(_chave_busca(q))
-        termos = _sem_acento(q).split()
+        # A normalização já troca símbolos por espaço; o escape é só uma garantia a mais.
+        termos = _sem_acento(q).split()[:MAX_TERMOS_BUSCA]
         if termos and not vagos:
-            condicao += " AND (numero = %s OR texto_busca ILIKE ALL(%s))"
-            parametros.append([f"%{termo}%" for termo in termos])
+            # Um ILIKE por termo (e não ILIKE ALL) para o Postgres usar o índice trigram.
+            condicao += " AND (numero = %s OR (" + " AND ".join(["texto_busca ILIKE %s"] * len(termos)) + "))"
+            parametros.extend(f"%{_escapar_like(termo)}%" for termo in termos)
         else:
             condicao += " AND numero = %s"
 
@@ -828,10 +837,14 @@ def tratar_consultar_ocorrencias(req: Request, *, exportar: bool = False) -> Res
     with conn.cursor() as cur:
         if exportar:
             cur.execute(
-                f"SELECT {COLUNAS_OCORRENCIA} FROM {origem} WHERE {condicao} ORDER BY o.id",
-                parametros,
+                f"SELECT {COLUNAS_OCORRENCIA} FROM {origem} WHERE {condicao} ORDER BY o.id LIMIT %s",
+                [*parametros, LIMITE_EXPORTACAO_OCORRENCIAS + 1],
             )
-            return json_resposta({"ocorrencias": cur.fetchall()})
+            ocorrencias = cur.fetchall()
+            truncado = len(ocorrencias) > LIMITE_EXPORTACAO_OCORRENCIAS
+            ocorrencias = ocorrencias[:LIMITE_EXPORTACAO_OCORRENCIAS]
+            cabecalhos = {"X-Truncado": "1"} if truncado else None
+            return json_resposta({"ocorrencias": ocorrencias, "truncado": truncado}, 200, cabecalhos)
 
         cur.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         ocorrencias, paginacao = _consultar_pagina(

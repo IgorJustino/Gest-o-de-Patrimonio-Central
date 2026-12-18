@@ -5,8 +5,8 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from flask import current_app, g
 import psycopg
+from flask import current_app, g
 from psycopg.rows import dict_row
 
 

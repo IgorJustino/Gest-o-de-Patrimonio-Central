@@ -132,7 +132,12 @@ export async function renderizarOcorrencias(
       exportar.disabled = true;
       feedback.replaceChildren();
       try {
-        const { ocorrencias } = await exportarOcorrencias(filtro);
+        const { ocorrencias, truncado } = await exportarOcorrencias(filtro);
+        if (truncado) {
+          feedback.appendChild(
+            caixaAviso("A exportação foi limitada aos primeiros 20.000 registros. Use os filtros para restringir."),
+          );
+        }
         await exportarOcorrenciasXlsx(`ocorrencias-carga-${ultimaCarga.id}.xlsx`, ocorrencias, nomesFontes);
       } catch (erro) {
         if (feedback.isConnected) ctx.tratarErro(erro, feedback);

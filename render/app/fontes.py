@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import json
+from datetime import UTC, datetime
 from typing import Any
 
 from flask import Request, Response
@@ -29,7 +29,7 @@ MAX_LINHA_CABECALHO = 10000
 def agora_iso_utc() -> str:
     """Retorna timestamp ISO 8601 UTC com milissegundos e sufixo Z."""
     return (
-        datetime.now(timezone.utc)
+        datetime.now(UTC)
         .isoformat(timespec="milliseconds")
         .replace("+00:00", "Z")
     )

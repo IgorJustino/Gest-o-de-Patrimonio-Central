@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import math
 import os
 import time
+from datetime import UTC, datetime
 from typing import Any
 
-from flask import Request, Response, current_app
 import psycopg
+from flask import Request, Response, current_app
 
 from .banco import obter_db
 from .fontes import agora_iso_utc, mapear_coleta
@@ -149,7 +149,7 @@ def _limpar_pendentes_antigas(
 ) -> None:
     corte = (
         datetime.fromtimestamp(
-            time.time() - EXPIRACAO_PENDENTE_SEG, tz=timezone.utc
+            time.time() - EXPIRACAO_PENDENTE_SEG, tz=UTC
         )
         .isoformat(timespec="milliseconds")
         .replace("+00:00", "Z")

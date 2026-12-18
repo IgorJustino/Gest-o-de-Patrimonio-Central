@@ -1,0 +1,134 @@
+[
+  {
+    "entrada": "",
+    "limpar": "",
+    "sem_acento": "",
+    "chave_busca": ""
+  },
+  {
+    "entrada": "   \t ",
+    "limpar": "",
+    "sem_acento": "",
+    "chave_busca": ""
+  },
+  {
+    "entrada": "  MESA   DE   REUNIÃO  ",
+    "limpar": "MESA DE REUNIÃO",
+    "sem_acento": "mesa de reuniao",
+    "chave_busca": "mesa de reuniao"
+  },
+  {
+    "entrada": "Sala\t\tAzul",
+    "limpar": "Sala Azul",
+    "sem_acento": "sala azul",
+    "chave_busca": "sala azul"
+  },
+  {
+    "entrada": "Palácio do Planalto",
+    "limpar": "Palácio do Planalto",
+    "sem_acento": "palacio do planalto",
+    "chave_busca": "palacio do planalto"
+  },
+  {
+    "entrada": "ÁÉÍÓÚ ÀÈ ÃÕ ÂÊ Ô Ü",
+    "limpar": "ÁÉÍÓÚ ÀÈ ÃÕ ÂÊ Ô Ü",
+    "sem_acento": "aeiou ae ao ae o u",
+    "chave_busca": "aeiou ae ao ae o u"
+  },
+  {
+    "entrada": "Café",
+    "limpar": "Café",
+    "sem_acento": "cafe",
+    "chave_busca": "cafe"
+  },
+  {
+    "entrada": "Café",
+    "limpar": "Café",
+    "sem_acento": "cafe",
+    "chave_busca": "cafe"
+  },
+  {
+    "entrada": "açúcar e AÇÃO",
+    "limpar": "açúcar e AÇÃO",
+    "sem_acento": "acucar e acao",
+    "chave_busca": "acucar e acao"
+  },
+  {
+    "entrada": "  ÓRGÃO, Seção Nº 2!  ",
+    "limpar": "ÓRGÃO, Seção Nº 2!",
+    "sem_acento": "orgao secao no 2",
+    "chave_busca": "orgao, secao nº 2!"
+  },
+  {
+    "entrada": "1º ANDAR",
+    "limpar": "1º ANDAR",
+    "sem_acento": "1o andar",
+    "chave_busca": "1º andar"
+  },
+  {
+    "entrada": "0012345",
+    "limpar": "0012345",
+    "sem_acento": "0012345",
+    "chave_busca": "12345"
+  },
+  {
+    "entrada": "123.0",
+    "limpar": "123.0",
+    "sem_acento": "123 0",
+    "chave_busca": "123"
+  },
+  {
+    "entrada": "0000",
+    "limpar": "0000",
+    "sem_acento": "0000",
+    "chave_busca": "0"
+  },
+  {
+    "entrada": "00042.00",
+    "limpar": "00042.00",
+    "sem_acento": "00042 00",
+    "chave_busca": "42"
+  },
+  {
+    "entrada": "0123.50",
+    "limpar": "0123.50",
+    "sem_acento": "0123 50",
+    "chave_busca": "0123.50"
+  },
+  {
+    "entrada": "  Ácervo-07 /  Straße  ",
+    "limpar": "Ácervo-07 / Straße",
+    "sem_acento": "acervo 07 strasse",
+    "chave_busca": "acervo-07 / strasse"
+  },
+  {
+    "entrada": "A-01_B/2",
+    "limpar": "A-01_B/2",
+    "sem_acento": "a 01 b 2",
+    "chave_busca": "a-01_b/2"
+  },
+  {
+    "entrada": "100% / sala_1",
+    "limpar": "100% / sala_1",
+    "sem_acento": "100 sala 1",
+    "chave_busca": "100% / sala_1"
+  },
+  {
+    "entrada": "---",
+    "limpar": "---",
+    "sem_acento": "",
+    "chave_busca": "---"
+  },
+  {
+    "entrada": "Ca​deira⁠ de aço",
+    "limpar": "Cadeira de aço",
+    "sem_acento": "cadeira de aco",
+    "chave_busca": "cadeira de aco"
+  },
+  {
+    "entrada": "٠٠١٢",
+    "limpar": "٠٠١٢",
+    "sem_acento": "",
+    "chave_busca": "٠٠١٢"
+  }
+]

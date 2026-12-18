@@ -7,10 +7,9 @@ import io
 import json
 import time
 
-import psycopg
-
-from app.autenticacao import criar_cookie_sessao
 import app.coletas as coletas_mod
+import psycopg
+from app.autenticacao import criar_cookie_sessao
 
 SEGREDO_TESTE = "segredo-sessao-testes"
 
@@ -649,8 +648,8 @@ def test_upload_grande_57_mil_itens(app_factory) -> None:
 
 
 def test_concorrencia_concluir_duas_coletas_mesma_base(app_factory, test_db_url) -> None:
-    from concurrent.futures import ThreadPoolExecutor
     import threading
+    from concurrent.futures import ThreadPoolExecutor
 
     app = app_factory()
     s = _SessaoHelper(app)

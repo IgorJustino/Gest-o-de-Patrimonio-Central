@@ -409,9 +409,16 @@ export function listarOcorrencias(
   return requisicaoJson(`/api/ocorrencias${montarQueryOcorrencias(filtro, true)}`, {}, fetchFn);
 }
 
-export function exportarOcorrencias(
+export async function exportarOcorrencias(
   filtro: FiltroOcorrencias = {},
   fetchFn: FetchFn = globalThis.fetch,
-): Promise<{ ocorrencias: Ocorrencia[] }> {
-  return requisicaoJson(`/api/ocorrencias/exportar${montarQueryOcorrencias(filtro, false)}`, {}, fetchFn);
+): Promise<{ ocorrencias: Ocorrencia[]; truncado: boolean }> {
+  const resposta = await requisicao(
+    `/api/ocorrencias/exportar${montarQueryOcorrencias(filtro, false)}`,
+    {},
+    fetchFn,
+  );
+  const dados = (await resposta.json()) as { ocorrencias: Ocorrencia[]; truncado?: boolean };
+  const truncado = resposta.headers.get("X-Truncado") === "1" || Boolean(dados.truncado);
+  return { ocorrencias: dados.ocorrencias, truncado };
 }

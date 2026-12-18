@@ -10,5 +10,4 @@ render/.pytest_cache
 exemplo
 dados
 cloudflare/public/*.js
-cloudflare/public/*.css
 cloudflare/public/*.map

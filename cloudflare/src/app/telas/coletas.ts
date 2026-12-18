@@ -9,7 +9,7 @@ import {
   limparElemento,
 } from "../dom.js";
 import { linkAlteracoes, linkSubstituir } from "../rotas.js";
-import type { Coleta } from "../../tipos.js";
+import { podeAlterar, type Coleta } from "../../tipos.js";
 import type { ContextoApp } from "./comum.js";
 
 const POR_PAGINA = 50;
@@ -90,6 +90,7 @@ export async function renderizarColetas(container: HTMLElement, ctx: ContextoApp
 
   /** Só a coleta mais recente de cada planilha (ou uma não concluída) pode ser apagada. */
   function podeApagar(c: Coleta): boolean {
+    if (!podeAlterar(ctx.estado)) return false;
     if (c.situacao !== "ok") return true;
     const fonte = ctx.estado.fontes.find((f) => f.id === c.fonte);
     return fonte?.atual?.id === c.id;
@@ -97,7 +98,7 @@ export async function renderizarColetas(container: HTMLElement, ctx: ContextoApp
 
   /** Só a coleta concluída mais recente de cada planilha pode ser substituída. */
   function podeSubstituir(c: Coleta): boolean {
-    if (c.situacao !== "ok") return false;
+    if (c.situacao !== "ok" || !podeAlterar(ctx.estado)) return false;
     return ctx.estado.fontes.find((f) => f.id === c.fonte)?.atual?.id === c.id;
   }
 

@@ -6,6 +6,7 @@ export function renderizarEntrar(
   container: HTMLElement,
   aoEntrar: () => Promise<void>,
 ): void {
+  // A consulta é aberta; a senha só libera enviar, substituir, apagar e fazer cargas.
   const cartao = el("div", { classe: "cartao-login" });
 
   const cab = el(
@@ -16,7 +17,7 @@ export function renderizarEntrar(
       "div",
       {},
       el("h1", { texto: "Central de Planilhas" }),
-      el("p", { texto: "CGPH · Acesso ao acervo patrimonial" }),
+      el("p", { texto: "Senha para enviar planilhas e alterar dados" }),
     ),
   );
   cartao.appendChild(cab);
@@ -64,5 +65,7 @@ export function renderizarEntrar(
   });
 
   cartao.appendChild(form);
+  cartao.appendChild(el("p", { classe: "login-voltar" },
+    el("a", { texto: "← Voltar para a consulta", attrs: { href: "#/" } })));
   container.appendChild(cartao);
 }

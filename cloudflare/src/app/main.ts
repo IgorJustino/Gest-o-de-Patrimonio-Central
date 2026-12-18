@@ -1,4 +1,4 @@
-import type { Estado } from "../tipos.js";
+import { podeAlterar, type Estado } from "../tipos.js";
 import { obterEstado, sair } from "./api.js";
 import { caixaErro, formatarNumero, limparElemento } from "./dom.js";
 import { GerenciadorRetratos } from "./retratos.js";
@@ -38,6 +38,23 @@ const inputBuscaGlobal = document.getElementById("input-busca-global") as HTMLIn
 const retratos = new GerenciadorRetratos();
 let estadoAtual: Estado | null = null;
 let buscaPendente: string | undefined;
+/** Para onde voltar depois de entrar com a senha. */
+let voltaAposEntrar = "#/";
+/** Telas que alteram dados e exigem senha; o resto é consulta aberta. */
+const TELAS_RESTRITAS = new Set<NomeTela>(["enviar", "carga", "planilhas"]);
+
+function pedirSenha(): void {
+  const atual = window.location.hash;
+  voltaAposEntrar = atual && !atual.startsWith("#/entrar") ? atual : "#/";
+  irPara("#/entrar");
+}
+
+function atualizarAcesso(): void {
+  const pode = podeAlterar(estadoAtual);
+  btnSair.textContent = pode ? "Sair" : "Entrar";
+  btnSair.title = pode ? "Sair do modo de edição" : "Entrar com a senha para enviar ou alterar dados";
+  document.body.classList.toggle("somente-consulta", !pode);
+}
 
 function aplicarTema(tema: "claro" | "escuro"): void {
   document.documentElement.dataset.tema = tema;
@@ -98,6 +115,7 @@ async function recarregarEstado(): Promise<void> {
   await retratos.carregarParaEstado(estado);
   estadoAtual = estado;
   atualizarResumoSidebar(estado);
+  atualizarAcesso();
 }
 
 function irPara(hash: string): void {
@@ -113,7 +131,7 @@ function tratarErro(erro: unknown, container: HTMLElement): void {
     estadoAtual = null;
     retratos.limpar();
     atualizarResumoSidebar(null);
-    irPara("#/entrar");
+    pedirSenha();
     return;
   }
   container.appendChild(caixaErro(extrairMensagemErro(erro)));
@@ -147,7 +165,9 @@ async function renderizarRota(): Promise<void> {
     mostrarCasca(false);
     renderizarEntrar(conteudo, async () => {
       await recarregarEstado();
-      irPara("#/");
+      const destino = voltaAposEntrar;
+      voltaAposEntrar = "#/";
+      irPara(destino);
     });
     return;
   }
@@ -157,13 +177,18 @@ async function renderizarRota(): Promise<void> {
       await recarregarEstado();
     } catch (erro) {
       if (ehErroNaoAutorizado(erro)) {
-        irPara("#/entrar");
+        pedirSenha();
         return;
       }
       mostrarCasca(true);
       conteudo.appendChild(caixaErro(extrairMensagemErro(erro)));
       return;
     }
+  }
+
+  if (TELAS_RESTRITAS.has(rota.tela) && !podeAlterar(estadoAtual)) {
+    pedirSenha();
+    return;
   }
 
   mostrarCasca(true);
@@ -244,14 +269,18 @@ btnMenu.addEventListener("click", () => {
 fundoMenu.addEventListener("click", () => definirMenuAberto(false));
 
 btnSair.addEventListener("click", async () => {
+  if (!podeAlterar(estadoAtual)) {
+    pedirSenha();
+    return;
+  }
   try {
     await sair();
   } finally {
+    // Volta para a consulta aberta, sem sessão.
     estadoAtual = null;
-    retratos.limpar();
-    atualizarResumoSidebar(null);
     inputBuscaGlobal.value = "";
-    irPara("#/entrar");
+    irPara("#/");
+    if (window.location.hash === "#/") void renderizarRota();
   }
 });
 

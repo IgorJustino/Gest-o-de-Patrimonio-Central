@@ -134,6 +134,9 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
             and request.headers.get("X-Requested-With") != "central"
         ):
             return erro_json("Cabeçalho X-Requested-With inválido ou ausente.", 403)
+        # Consulta aberta: leituras não exigem senha; só alterar dados exige sessão.
+        if request.method not in METODOS_MUTAVEIS:
+            return None
         if not verificar_sessao(request, str(app.config.get("SEGREDO_SESSAO", ""))):
             return erro_json("Sessão inválida ou expirada.", 401)
         return None
@@ -163,7 +166,9 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         erro = _exigir_csrf_e_sessao()
         if erro is not None:
             return erro
-        return tratar_estado()
+        return tratar_estado(
+            autenticado=verificar_sessao(request, str(app.config.get("SEGREDO_SESSAO", "")))
+        )
 
     @app.route("/api/fontes/<identificador>", methods=["PUT", "DELETE"])
     def rota_fonte(identificador: str) -> Response:

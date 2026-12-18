@@ -35,7 +35,13 @@ def test_exige_sessao_nas_rotas_protegidas(app_factory) -> None:
     app = app_factory(SENHA=SENHA_TESTE, SEGREDO_SESSAO=SEGREDO_TESTE)
     client = app.test_client()
 
+    # Consulta aberta: ler não exige senha, e o estado informa que não há sessão.
     res = client.get("/api/estado")
+    assert res.status_code == 200
+    assert res.get_json()["autenticado"] is False
+
+    # Alterar dados continua exigindo sessão.
+    res = client.delete("/api/coletas/1", headers={"X-Requested-With": "central"})
     assert res.status_code == 401
     assert res.get_json() == {"erro": "Sessão inválida ou expirada."}
 
@@ -93,7 +99,7 @@ def test_login_emite_cookie_seguro_e_permite_acesso(app_factory) -> None:
     cookie = set_cookie.split(";")[0]
     res_estado = client.get("/api/estado", headers={"Cookie": cookie})
     assert res_estado.status_code == 200
-    assert res_estado.get_json() == {"fontes": []}
+    assert res_estado.get_json() == {"fontes": [], "autenticado": True}
 
 
 def test_bloqueia_apos_5_tentativas_do_mesmo_ip(app_factory) -> None:
@@ -129,14 +135,20 @@ def test_rejeita_sessao_expirada_ou_adulterada(app_factory) -> None:
     agora = int(time.time())
 
     cookie_expirado = criar_cookie_sessao(SEGREDO_TESTE, agora - 50000).split(";")[0]
+    # Com sessão inválida a consulta continua aberta, mas sem permissão para alterar.
     res_expirado = client.get("/api/estado", headers={"Cookie": cookie_expirado})
+    assert res_expirado.get_json()["autenticado"] is False
+    res_expirado = client.delete(
+        "/api/coletas/1", headers={"Cookie": cookie_expirado, "X-Requested-With": "central"}
+    )
     assert res_expirado.status_code == 401
 
     cookie_valido = criar_cookie_sessao(SEGREDO_TESTE, agora).split(";")[0]
     expira, hmac_hex = cookie_valido.replace("sessao=", "", 1).split(".")
     hmac_adulterado = ("1" if hmac_hex.startswith("0") else "0") + hmac_hex[1:]
-    res_adulterado = client.get(
-        "/api/estado", headers={"Cookie": f"sessao={expira}.{hmac_adulterado}"}
+    res_adulterado = client.delete(
+        "/api/coletas/1",
+        headers={"Cookie": f"sessao={expira}.{hmac_adulterado}", "X-Requested-With": "central"},
     )
     assert res_adulterado.status_code == 401
 

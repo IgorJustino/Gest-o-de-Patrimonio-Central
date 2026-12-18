@@ -142,7 +142,7 @@ def _validar_fonte(
     }
 
 
-def tratar_estado() -> Response:
+def tratar_estado(*, autenticado: bool = False) -> Response:
     """Processa GET /api/estado."""
     conn = obter_db()
     with conn.cursor() as cur:
@@ -178,7 +178,8 @@ def tratar_estado() -> Response:
                 "atual": atuais.get(f["id"]),
             }
             for f in fontes_linhas
-        ]
+        ],
+        "autenticado": autenticado,
     }
     return json_resposta(estado)
 

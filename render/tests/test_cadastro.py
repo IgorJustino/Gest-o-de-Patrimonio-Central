@@ -359,7 +359,7 @@ def test_protecoes_ids_lotes_e_repetidos(app_factory) -> None:
         "/api/cargas", "/api/cadastro", "/api/cadastro/resumo", "/api/bens/1",
         "/api/ocorrencias", "/api/ocorrencias/exportar",
     ):
-        assert s.client.get(caminho).status_code == 401
+        assert s.client.get(caminho).status_code != 401  # consulta aberta
     for caminho in (
         "/api/cargas", "/api/cargas/1/itens", "/api/cargas/1/ocorrencias",
         "/api/cargas/1/concluir", "/api/cargas/1/descartar",

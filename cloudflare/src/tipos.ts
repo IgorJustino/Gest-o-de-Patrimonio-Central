@@ -122,6 +122,13 @@ export interface Coleta {
 /** Resposta de GET /api/estado. */
 export interface Estado {
   fontes: Array<Fonte & { atual: Coleta | null }>;
+  /** false quando a consulta é aberta e não há sessão (só a versão Render envia o campo). */
+  autenticado?: boolean;
+}
+
+/** A consulta é aberta; alterar dados exige ter entrado com a senha. */
+export function podeAlterar(estado: Estado | null): boolean {
+  return estado !== null && estado.autenticado !== false;
 }
 
 /**

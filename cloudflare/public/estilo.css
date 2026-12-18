@@ -2136,3 +2136,22 @@ tr.pat-divergente > th {
   background: var(--aviso-fundo);
   color: var(--aviso);
 }
+
+/* Consulta aberta: telas que alteram dados pedem senha (cadeado no menu) */
+body.somente-consulta #navegacao a[data-rota="carga"],
+body.somente-consulta #navegacao a[data-rota="enviar"],
+body.somente-consulta #navegacao a[data-rota="planilhas"] {
+  opacity: 0.55;
+}
+body.somente-consulta #navegacao a[data-rota="carga"]::after,
+body.somente-consulta #navegacao a[data-rota="enviar"]::after,
+body.somente-consulta #navegacao a[data-rota="planilhas"]::after {
+  content: "🔒";
+  font-size: 0.6rem;
+  margin-left: 2px;
+}
+.login-voltar {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 0.85rem;
+}

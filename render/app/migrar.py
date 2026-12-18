@@ -25,8 +25,13 @@ def aplicar_migracoes(
     arquivos = sorted(pasta.glob("*.sql"))
     aplicadas: list[str] = []
 
-    with psycopg.connect(url, autocommit=False, prepare_threshold=None) as conn:
+    print("Migrações: conectando ao banco...", flush=True)
+    with psycopg.connect(url, autocommit=False, prepare_threshold=None, connect_timeout=30) as conn:
         with conn.cursor() as cur:
+            # Falha com mensagem em vez de esperar indefinidamente por uma trava (o deploy tem limite).
+            cur.execute("SET LOCAL lock_timeout = '60s'")
+            cur.execute("SET LOCAL statement_timeout = '300s'")
+            print("Migrações: aguardando a trava de migração...", flush=True)
             cur.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_MIGRACAO_ID,))
             try:
                 cur.execute(
@@ -43,6 +48,7 @@ def aplicar_migracoes(
                 for arquivo in arquivos:
                     if arquivo.name in ja_aplicadas:
                         continue
+                    print(f"Migrações: aplicando {arquivo.name}...", flush=True)
                     sql = arquivo.read_text(encoding="utf-8")
                     if sql.strip():
                         cur.execute(sql)
@@ -63,9 +69,9 @@ def aplicar_migracoes(
 def main() -> int:
     aplicadas = aplicar_migracoes()
     if aplicadas:
-        print(f"Migrações aplicadas: {', '.join(aplicadas)}")
+        print(f"Migrações aplicadas: {', '.join(aplicadas)}", flush=True)
     else:
-        print("Nenhuma migração pendente.")
+        print("Nenhuma migração pendente.", flush=True)
     return 0
 
 

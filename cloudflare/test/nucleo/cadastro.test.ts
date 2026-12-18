@@ -62,6 +62,15 @@ describe("classificarCarga", () => {
     })));
   });
 
+  it("não marca acervo quando a conta do acervo está vazia", () => {
+    const resultado = classificarCarga(criarFonte("cpat", [criarItem("1", 2)]), [], {
+      colunaConta: "Conta SIAFI",
+      contaAcervo: "   ",
+    });
+    expect(resultado.bens[0]!.acervo).toBe(false);
+    expect(resultado.resumo.acervo).toBe(0);
+  });
+
   it("reserva o número cujo campo de descrição indica VAGO", () => {
     const vago = criarItem("0047", 5, " VÁGO (reservado) ");
     const bem = criarItem("0048", 6, "Quadro em espaço vago");

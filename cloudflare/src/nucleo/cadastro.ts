@@ -136,7 +136,9 @@ export function classificarCarga(
   const contaAcervo = chaveBusca(opcoes.contaAcervo);
   let acervo = 0;
   for (const bem of bens) {
-    bem.acervo ||= (bem.conta === null ? "" : chaveBusca(bem.conta)) === contaAcervo;
+    // Conta do acervo vazia não identifica acervo (evita marcar todo bem sem conta).
+    bem.acervo ||=
+      contaAcervo !== "" && (bem.conta === null ? "" : chaveBusca(bem.conta)) === contaAcervo;
     if (bem.acervo) acervo++;
 
     const valores = Object.values(bem.dados);

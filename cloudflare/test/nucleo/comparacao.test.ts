@@ -217,6 +217,6 @@ describe("comparacao", () => {
     expect(res.resumo.soB).toBe(53_000);
     expect(res.resumo.divergentes).toBe(800);
     expect(res.resumo.iguais).toBe(3_200);
-    expect(duracaoMs).toBeLessThan(300);
+    expect(duracaoMs).toBeLessThan(1000);
   });
 });

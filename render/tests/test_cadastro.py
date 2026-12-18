@@ -385,3 +385,22 @@ def test_protecoes_ids_lotes_e_repetidos(app_factory) -> None:
     _enviar_itens(s, carga, bens=[_bem("/a/2")])
     assert _concluir(s, carga)["incluidos"] == 1
     assert _consultar(s, "/api/bens/%2Fa%2F2")["bem"]["numero"] == "/a/2"
+
+
+def test_mudanca_so_de_linha_nao_conta_como_atualizacao(app_factory) -> None:
+    s = _SessaoHelper(app_factory())
+    coleta = _publicar_coleta(s)
+    primeira = _criar_carga(s, coleta, bens=1)
+    _enviar_itens(s, primeira, bens=[_bem("1", linha=2)])
+    _concluir(s, primeira)
+    antes = _consultar(s, "/api/bens/1")["bem"]["atualizadoEm"]
+
+    coleta_atual = _publicar_coleta(s, base=coleta)
+    segunda = _criar_carga(s, coleta_atual, bens=1)
+    _enviar_itens(s, segunda, bens=[_bem("1", linha=50)])
+    resultado = _concluir(s, segunda)
+
+    assert resultado["alterados"] == 0
+    ficha = _consultar(s, "/api/bens/1")
+    assert ficha["bem"]["atualizadoEm"] == antes
+    assert [e["tipo"] for e in ficha["eventos"]] == ["incluido"]

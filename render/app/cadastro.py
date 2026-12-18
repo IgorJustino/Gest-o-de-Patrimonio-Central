@@ -500,7 +500,18 @@ def _atualizar_cadastro(
           SET patrimonio = i.patrimonio, descricao = i.descricao, localizacao = i.localizacao,
               unidade = i.unidade, situacao = i.situacao, conta = i.conta, acervo = i.acervo,
               presente = true, dados = i.dados, complementos = i.complementos, texto_busca = i.texto_busca,
-              linha = i.linha, carga_atualizacao = %s, atualizado_em = %s
+              linha = i.linha,
+              -- linha, patrimônio e texto de busca não geram evento: sozinhos, não contam como atualização.
+              carga_atualizacao = CASE WHEN NOT b.presente OR
+                  (b.descricao, b.localizacao, b.unidade, b.situacao, b.conta, b.acervo, b.dados, b.complementos)
+                  IS DISTINCT FROM
+                  (i.descricao, i.localizacao, i.unidade, i.situacao, i.conta, i.acervo, i.dados, i.complementos)
+                THEN %s ELSE b.carga_atualizacao END,
+              atualizado_em = CASE WHEN NOT b.presente OR
+                  (b.descricao, b.localizacao, b.unidade, b.situacao, b.conta, b.acervo, b.dados, b.complementos)
+                  IS DISTINCT FROM
+                  (i.descricao, i.localizacao, i.unidade, i.situacao, i.conta, i.acervo, i.dados, i.complementos)
+                THEN %s ELSE b.atualizado_em END
           FROM itens i
           WHERE b.numero = i.numero
             AND (NOT b.presente OR

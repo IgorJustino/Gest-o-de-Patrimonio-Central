@@ -1,5 +1,5 @@
 import Papa from "papaparse";
-import type { Campo, CampoComparavel, Fonte, Item, Leitura, LeitorXlsx } from "../tipos.js";
+import type { Campo, CampoComparavel, Fonte, Item, Leitura, LeitorXlsx, LinhaIgnorada } from "../tipos.js";
 import { chaveBusca, ehVago, limpar, semAcento } from "./normalizacao.js";
 
 const LINHAS_PROCURA_CABECALHO = 50;
@@ -432,6 +432,7 @@ function processarLinhas(
   const idxPatrimonio = indicePorColuna.get(mapa.patrimonio)!;
 
   const itens: Item[] = [];
+  const ignoradas: LinhaIgnorada[] = [];
   const usadas = new Set<string>();
   const proximos = new Map<string, number>();
   const numerosRepetidos = new Set<string>();
@@ -447,12 +448,23 @@ function processarLinhas(
 
     const patrimonio = limpar(valores[idxPatrimonio]);
     const busca = chaveBusca(patrimonio);
+    const linha = registro.numeroLinha;
+    const dados: Record<string, string> = {};
+    for (let i = 0; i < colunas.length; i++) {
+      const valor = valores[i] ?? "";
+      if (valor !== "") {
+        dados[colunas[i]!] = valor;
+      }
+    }
+
     if (!busca) {
       semNumero++;
+      ignoradas.push({ linha, motivo: "sem_numero", patrimonio, dados });
       continue;
     }
     if (ehVago(patrimonio)) {
       vagos++;
+      ignoradas.push({ linha, motivo: "vago", patrimonio, dados });
       continue;
     }
 
@@ -482,21 +494,13 @@ function processarLinhas(
       }
     }
 
-    const dados: Record<string, string> = {};
-    for (let i = 0; i < colunas.length; i++) {
-      const valor = valores[i] ?? "";
-      if (valor !== "") {
-        dados[colunas[i]!] = valor;
-      }
-    }
-
     itens.push({
       chave,
       patrimonio,
       busca,
       campos,
       dados,
-      linha: registro.numeroLinha,
+      linha,
     });
   }
 
@@ -520,6 +524,7 @@ function processarLinhas(
     colunas,
     mapa,
     itens,
+    ignoradas,
     avisos,
     semNumero,
     repetidos,

@@ -1,5 +1,6 @@
 import writeXlsxFile from "write-excel-file/node";
 import { describe, expect, it } from "vitest";
+import { montarRetratoParaPublicacao } from "../../src/app/publicacao.js";
 import { ErroLeitura, lerArquivo, removerSecoes } from "../../src/nucleo/leitura.js";
 import type { Fonte } from "../../src/tipos.js";
 import { leitorNode } from "../apoio/leitor-node.js";
@@ -288,6 +289,58 @@ describe("leitura", () => {
     const leitura = await lerArquivo("sem-op.xlsx", semOpcional, fonteBase, leitorNode);
     expect(leitura.mapa).toEqual({ patrimonio: "Número" });
     expect(leitura.avisos).toHaveLength(1);
+  });
+
+  it("preserva as linhas ignoradas do CSV com a numeração física e as colunas preenchidas", async () => {
+    const csv = new TextEncoder().encode(
+      "Inventário\nNúmero;Descrição;Local\n" +
+        '01;"Mesa\nde madeira";Sala 1\n' +
+        ";;\n" +
+        "  ;Sem etiqueta;Sala 2\n" +
+        " \u200bVAGO   10 ;Reservado;\n",
+    );
+    const leitura = await lerArquivo("ignoradas.csv", csv, fonteBase, leitorNode);
+
+    expect(leitura.ignoradas).toEqual([
+      { linha: 6, motivo: "sem_numero", patrimonio: "", dados: { Descrição: "Sem etiqueta", Local: "Sala 2" } },
+      { linha: 7, motivo: "vago", patrimonio: "VAGO 10", dados: { Número: "VAGO 10", Descrição: "Reservado" } },
+    ]);
+    expect(leitura.avisos).toEqual([
+      "1 linha(s) sem número de patrimônio ignorada(s).",
+      "1 linha(s) com patrimônio VAGO ignorada(s).",
+    ]);
+  });
+
+  it("preserva no retrato as linhas ignoradas do XLSX com os valores convertidos em texto", async () => {
+    const bytes = await criarXlsx({
+      Inventário: [
+        ["Número", "Descrição", "Ativo", "Conta SIAFI"],
+        [null, "Sem etiqueta", false, 123110406],
+        [],
+        [" vago ", "Reservado", true, null],
+      ],
+    });
+    const leitura = await lerArquivo("inventario.xlsx", bytes, fonteBase, leitorNode);
+    const retrato = montarRetratoParaPublicacao({
+      fonte: fonteBase.id,
+      coleta: 1,
+      arquivoNome: "inventario.xlsx",
+      tamanho: bytes.byteLength,
+      sha256: "abc123",
+      impressao: "abc123:def456",
+      leitura,
+    });
+
+    expect(retrato.ignoradas).toEqual([
+      {
+        linha: 2, motivo: "sem_numero", patrimonio: "",
+        dados: { Descrição: "Sem etiqueta", Ativo: "FALSO", "Conta SIAFI": "123110406" },
+      },
+      {
+        linha: 4, motivo: "vago", patrimonio: "vago",
+        dados: { Número: "vago", Descrição: "Reservado", Ativo: "VERDADEIRO" },
+      },
+    ]);
   });
 
   it("converte erros de planilha (#N/A, #ERROR_...) para vazio e conta patrimônio #N/A em semNumero", async () => {

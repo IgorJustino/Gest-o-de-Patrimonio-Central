@@ -32,6 +32,7 @@ def limpar_banco(test_db_url: str) -> None:
         conn.execute(
             """
             DROP TABLE IF EXISTS
+              evento_bem, ocorrencia, carga_item, bem, numero, carga,
               retrato, alteracao, coleta, fonte, tentativa_login, schema_migracoes
             CASCADE
             """

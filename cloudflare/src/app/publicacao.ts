@@ -88,6 +88,7 @@ export function montarRetratoParaPublicacao(params: ParametrosRetrato): Retrato 
     linhaCabecalho: params.leitura.linhaCabecalho,
     colunas: params.leitura.colunas,
     itens: params.leitura.itens,
+    ignoradas: params.leitura.ignoradas,
   };
 }
 

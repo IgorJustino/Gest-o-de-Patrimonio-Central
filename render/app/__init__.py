@@ -11,6 +11,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 
 from .autenticacao import tratar_login, tratar_logout, verificar_sessao
 from .banco import fechar_db
+from .cadastro import registrar_rotas_cadastro
 from .coletas import (
     tratar_apagar_coleta,
     tratar_concluir_coleta,
@@ -255,6 +256,8 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         if erro is not None:
             return erro
         return tratar_exportar_alteracoes(request)
+
+    registrar_rotas_cadastro(app, _exigir_csrf_e_sessao)
 
     @app.route("/api/", defaults={"_sub": ""}, methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
     @app.route("/api/<path:_sub>", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])

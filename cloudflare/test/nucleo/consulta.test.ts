@@ -5,6 +5,7 @@ import {
   criarIndice,
   divergencias,
   porPatrimonio,
+  valoresDistintos,
 } from "../../src/nucleo/consulta.js";
 import { chaveBusca } from "../../src/nucleo/normalizacao.js";
 import type { CampoComparavel, Item, Retrato } from "../../src/tipos.js";
@@ -64,6 +65,26 @@ const retratosBase = [
 ];
 
 describe("consulta", () => {
+  it("filtra por localização, unidade e situação sem acento", () => {
+    const comCampos = (p: string, localizacao: string, unidade: string, situacao: string): Item => ({
+      ...item(p, "Mesa", localizacao),
+      campos: { descricao: "Mesa", localizacao, unidade, situacao },
+    });
+    const indice = criarIndice([retrato("a", [
+      comCampos("1", "Anexo I - Sala 804", "CGPH", "Bom"),
+      comCampos("2", "Anexo I - Sala 805", "CONJUR (CGDA - CGDI)", "Ruim"),
+      comCampos("3", "Palácio", "CGPH - Depósito", "Bom"),
+    ])]);
+    const nums = (campos: Parameters<typeof buscar>[2]) =>
+      buscar(indice, "", campos).itens.map((r) => r.item.patrimonio);
+    expect(nums({ campos: { localizacao: "anexo 80" } })).toEqual(["1", "2"]);
+    expect(nums({ campos: { unidade: "cgph" } })).toEqual(["1", "3"]);
+    expect(nums({ campos: { situacao: "BOM" } })).toEqual(["1", "3"]);
+    expect(nums({ campos: { situacao: "bo" } })).toEqual([]);
+    expect(nums({ campos: { localizacao: "palacio", unidade: "deposito", situacao: "Bom" } })).toEqual(["3"]);
+    expect(valoresDistintos(indice, "situacao")).toEqual(["Bom", "Ruim"]);
+  });
+
   it("busca sem acento, termos E, aspas e número com zeros à esquerda", () => {
     const indice = criarIndice(retratosBase);
 
@@ -82,6 +103,8 @@ describe("consulta", () => {
       ["a", "40"],
     ]);
     expect(buscar(indice, '"301 sala"').total).toBe(0);
+    expect(buscar(indice, "", { campos: { situacao: "" , localizacao: " " } }).total)
+      .toBe(buscar(indice, "").total);
 
     expect(buscar(indice, "12345").itens.map((r) => [r.fonte, r.item.patrimonio])).toEqual([
       ["a", "0012345"],

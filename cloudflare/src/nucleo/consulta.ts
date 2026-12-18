@@ -29,8 +29,15 @@ export interface ItemComFonte {
   item: Item;
 }
 
+export type CampoFiltro = "localizacao" | "unidade" | "situacao";
+
 export interface OpcoesBusca {
   fonte?: string;
+  /**
+   * Filtros por campo, sem distinção de acentos. Localização e unidade: o campo contém todos
+   * os termos. Situação: valor igual.
+   */
+  campos?: Partial<Record<CampoFiltro, string>>;
   pagina?: number;
   porPagina?: number;
 }
@@ -125,9 +132,11 @@ export function buscar(
   texto: string,
   opcoes: OpcoesBusca = {},
 ): PaginaBusca {
-  const base = opcoes.fonte
+  const baseFonte = opcoes.fonte
     ? (indice.porFonte.get(opcoes.fonte) ?? [])
     : indice.entradas;
+  const filtroCampos = prepararFiltroCampos(opcoes.campos);
+  const base = filtroCampos ? baseFonte.filter(filtroCampos) : baseFonte;
 
   const textoLimpo = limpar(texto);
   const numero = NUMERICO.test(textoLimpo) ? chaveBusca(textoLimpo) : null;
@@ -193,6 +202,43 @@ export function buscar(
     .map((e) => ({ fonte: e.fonte, item: e.item }));
 
   return { itens, total, pagina, porPagina, totalPaginas };
+}
+
+function prepararFiltroCampos(
+  campos: OpcoesBusca["campos"],
+): ((entrada: EntradaIndice) => boolean) | null {
+  if (!campos) return null;
+  const contem: Array<[CampoFiltro, string[]]> = [];
+  for (const campo of ["localizacao", "unidade"] as const) {
+    const termos = extrairTermos(campos[campo] ?? "");
+    if (termos.length > 0) contem.push([campo, termos]);
+  }
+  const situacao = semAcento(campos.situacao ?? "");
+  if (contem.length === 0 && situacao === "") return null;
+  return (entrada) => {
+    if (situacao !== "" && semAcento(entrada.item.campos.situacao ?? "") !== situacao) return false;
+    for (const [campo, termos] of contem) {
+      const valor = semAcento(entrada.item.campos[campo] ?? "");
+      for (const termo of termos) if (!valor.includes(termo)) return false;
+    }
+    return true;
+  };
+}
+
+/** Valores distintos de um campo (ignorando acentos e caixa), do mais frequente ao menos. */
+export function valoresDistintos(indice: IndiceConsulta, campo: CampoFiltro, fonte?: string): string[] {
+  const contagem = new Map<string, { valor: string; n: number }>();
+  for (const entrada of fonte ? (indice.porFonte.get(fonte) ?? []) : indice.entradas) {
+    const valor = entrada.item.campos[campo] ?? "";
+    const chave = semAcento(valor);
+    if (chave === "") continue;
+    const atual = contagem.get(chave);
+    if (atual) atual.n++;
+    else contagem.set(chave, { valor, n: 1 });
+  }
+  return [...contagem.values()]
+    .sort((a, b) => b.n - a.n || compararTexto(a.valor, b.valor))
+    .map((v) => v.valor);
 }
 
 /** Retorna todas as ocorrências de um patrimônio em todas as fontes (inclusive repetições). */

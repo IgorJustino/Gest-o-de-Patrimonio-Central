@@ -1,4 +1,4 @@
-import { buscar } from "../../nucleo/consulta.js";
+import { buscar, valoresDistintos, type CampoFiltro } from "../../nucleo/consulta.js";
 import {
   cabecalhoPagina,
   caixaAviso,
@@ -126,6 +126,39 @@ export function renderizarBuscar(
     selectFonte.appendChild(el("option", { texto: f.nome, attrs: { value: f.id } }));
   }
 
+  // Filtros por campo: localização e unidade por trecho (com sugestões), situação por valor.
+  const idx = ctx.retratos.indice;
+  function campoTexto(campo: CampoFiltro, placeholder: string): HTMLInputElement {
+    const lista = el("datalist", { attrs: { id: `sugestoes-${campo}` } });
+    for (const valor of valoresDistintos(idx, campo).slice(0, 500)) {
+      lista.appendChild(el("option", { attrs: { value: valor } }));
+    }
+    container.appendChild(lista);
+    return el("input", {
+      attrs: { type: "search", placeholder, list: `sugestoes-${campo}` },
+    }) as HTMLInputElement;
+  }
+  const inputLocal = campoTexto("localizacao", "ex.: AN1-804, anexo");
+  const inputUnidade = campoTexto("unidade", "ex.: CGPH, CONJUR");
+  const selectSituacao = el("select") as HTMLSelectElement;
+  selectSituacao.appendChild(el("option", { texto: "Todas", attrs: { value: "" } }));
+  for (const valor of valoresDistintos(idx, "situacao")) {
+    selectSituacao.appendChild(el("option", { texto: valor, attrs: { value: valor } }));
+  }
+  const btnLimpar = el("button", {
+    classe: "secundario",
+    texto: "Limpar filtros",
+    attrs: { type: "button" },
+  }) as HTMLButtonElement;
+
+  function filtrosCampos(): Partial<Record<CampoFiltro, string>> {
+    return {
+      localizacao: inputLocal.value,
+      unidade: inputUnidade.value,
+      situacao: selectSituacao.value,
+    };
+  }
+
   const form = el(
     "form",
     { classe: "barra-filtros" },
@@ -134,6 +167,15 @@ export function renderizarBuscar(
     el("button", { texto: "Buscar", attrs: { type: "submit" } }),
   );
   container.appendChild(form);
+  const formCampos = el(
+    "form",
+    { classe: "barra-filtros barra-filtros-campos" },
+    el("label", {}, "Localização", inputLocal),
+    el("label", {}, "Unidade", inputUnidade),
+    el("label", {}, "Situação", selectSituacao),
+    btnLimpar,
+  );
+  container.appendChild(formCampos);
 
   const areaResultado = el("div");
   container.appendChild(areaResultado);
@@ -142,6 +184,7 @@ export function renderizarBuscar(
     limparElemento(areaResultado);
     const resultado = buscar(ctx.retratos.indice, textoAtual, {
       fonte: fonteAtual || undefined,
+      campos: filtrosCampos(),
       pagina: paginaAtual,
       porPagina: POR_PAGINA,
     });
@@ -150,6 +193,7 @@ export function renderizarBuscar(
     const exportar = async () => {
       const todos = buscar(ctx.retratos.indice, textoAtual, {
         fonte: fonteAtual || undefined,
+        campos: filtrosCampos(),
         pagina: 1,
         porPagina: Math.max(1, resultado.total),
       });
@@ -264,6 +308,29 @@ export function renderizarBuscar(
     paginaAtual = 1;
     sincronizarChips();
     atualizarResultados();
+  });
+
+  let timerCampos: number | null = null;
+  function aplicarCampos(): void {
+    if (timerCampos !== null) window.clearTimeout(timerCampos);
+    timerCampos = window.setTimeout(() => {
+      timerCampos = null;
+      paginaAtual = 1;
+      atualizarResultados();
+    }, 200);
+  }
+  inputLocal.addEventListener("input", aplicarCampos);
+  inputUnidade.addEventListener("input", aplicarCampos);
+  selectSituacao.addEventListener("change", aplicarCampos);
+  formCampos.addEventListener("submit", (e) => {
+    e.preventDefault();
+    aplicarCampos();
+  });
+  btnLimpar.addEventListener("click", () => {
+    inputLocal.value = "";
+    inputUnidade.value = "";
+    selectSituacao.value = "";
+    aplicarCampos();
   });
 
   form.addEventListener("submit", (e) => {

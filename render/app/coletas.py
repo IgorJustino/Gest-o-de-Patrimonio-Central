@@ -544,6 +544,67 @@ def tratar_descartar_coleta(coleta_id: int) -> Response:
     return json_resposta({"ok": True})
 
 
+def tratar_apagar_coleta(coleta_id: int) -> Response:
+    """Processa DELETE /api/coletas/<id>: apaga uma coleta enviada por engano.
+
+    Uma coleta concluída só pode ser apagada se for a mais recente da sua fonte, porque a
+    seguinte seria calculada contra ela. Ao apagá-la, a coleta concluída anterior volta a ser a
+    atual; por isso o retrato dela precisa existir. Coletas pendentes que tinham esta como base
+    deixam de poder ser concluídas e são descartadas junto.
+    """
+    conn = obter_db()
+    with conn.cursor() as cur:
+        cur.execute("SELECT id FROM coleta WHERE id = %s FOR UPDATE", (coleta_id,))
+        coleta = _buscar_coleta(cur, coleta_id)
+        if coleta is None:
+            conn.rollback()
+            return erro_json("Coleta não encontrada.", 404)
+
+        if coleta["situacao"] == "ok":
+            cur.execute(
+                """
+                SELECT id FROM coleta
+                WHERE fonte = %s AND situacao = 'ok'
+                ORDER BY id DESC
+                LIMIT 2
+                """,
+                (coleta["fonte"],),
+            )
+            ultimas = [r["id"] for r in cur.fetchall()]
+            if not ultimas or ultimas[0] != coleta["id"]:
+                conn.rollback()
+                return erro_json(
+                    "Só é possível apagar a coleta mais recente da planilha.", 409
+                )
+            if len(ultimas) > 1:
+                cur.execute("SELECT 1 FROM retrato WHERE coleta = %s", (ultimas[1],))
+                if cur.fetchone() is None:
+                    conn.rollback()
+                    return erro_json(
+                        "O retrato da coleta anterior não existe mais; "
+                        "apagar esta deixaria a planilha sem base de comparação.",
+                        409,
+                    )
+
+        cur.execute(
+            """
+            SELECT id FROM coleta
+            WHERE id = %s OR (base = %s AND situacao = 'pendente')
+            """,
+            (coleta["id"], coleta["id"]),
+        )
+        ids = [r["id"] for r in cur.fetchall()]
+        cur.execute("DELETE FROM alteracao WHERE coleta = ANY(%s)", (ids,))
+        cur.execute("DELETE FROM retrato WHERE coleta = ANY(%s)", (ids,))
+        cur.execute(
+            "UPDATE coleta SET situacao = 'descartada' WHERE id = ANY(%s) AND id <> %s",
+            (ids, coleta["id"]),
+        )
+        cur.execute("DELETE FROM coleta WHERE id = %s", (coleta["id"],))
+    conn.commit()
+    return json_resposta({"ok": True})
+
+
 def tratar_listar_coletas(req: Request) -> Response:
     """Processa GET /api/coletas."""
     fonte_param = req.args.get("fonte", "").strip()

@@ -1,4 +1,4 @@
-import { listarColetas } from "../api.js";
+import { apagarColeta, listarColetas } from "../api.js";
 import {
   cabecalhoPagina,
   criarPaginacao,
@@ -9,6 +9,7 @@ import {
   limparElemento,
 } from "../dom.js";
 import { linkAlteracoes } from "../rotas.js";
+import type { Coleta } from "../../tipos.js";
 import type { ContextoApp } from "./comum.js";
 
 const POR_PAGINA = 50;
@@ -82,7 +83,48 @@ export async function renderizarColetas(container: HTMLElement, ctx: ContextoApp
   const areaHist = el("div");
   container.appendChild(areaHist);
 
+  const areaFeedback = el("div");
+  container.insertBefore(areaFeedback, areaHist);
+
   let paginaAtual = 1;
+
+  /** Só a coleta mais recente de cada planilha (ou uma não concluída) pode ser apagada. */
+  function podeApagar(c: Coleta): boolean {
+    if (c.situacao !== "ok") return true;
+    const fonte = ctx.estado.fontes.find((f) => f.id === c.fonte);
+    return fonte?.atual?.id === c.id;
+  }
+
+  function botaoApagar(c: Coleta): HTMLElement {
+    const btn = el("button", {
+      classe: "compacto perigo",
+      texto: "Apagar",
+      attrs: { type: "button", title: "Apagar esta coleta (envio feito por engano)" },
+    }) as HTMLButtonElement;
+    btn.addEventListener("click", async () => {
+      const nomeFonte = ctx.nomesFontes.get(c.fonte) ?? c.fonte;
+      const aviso =
+        c.situacao === "ok"
+          ? `Apagar a coleta de '${nomeFonte}' (arquivo ${c.arquivoNome}, ${formatarNumero(c.linhas)} itens)?\n\n` +
+            "Os dados e as alterações registradas por ela serão apagados e a coleta anterior volta a ser a atual. " +
+            "Não é possível desfazer."
+          : `Apagar a coleta '${c.situacao}' de '${nomeFonte}' (arquivo ${c.arquivoNome})?`;
+      if (!window.confirm(aviso)) {
+        return;
+      }
+      limparElemento(areaFeedback);
+      btn.disabled = true;
+      try {
+        await apagarColeta(c.id);
+        await ctx.recarregarEstado();
+        ctx.irPara("#/coletas");
+      } catch (erro) {
+        btn.disabled = false;
+        ctx.tratarErro(erro, areaFeedback);
+      }
+    });
+    return btn;
+  }
 
   async function carregar(): Promise<void> {
     limparElemento(areaHist);
@@ -129,6 +171,7 @@ export async function renderizarColetas(container: HTMLElement, ctx: ContextoApp
             el("th", { classe: "num", texto: "Retirados" }),
             el("th", { classe: "num", texto: "Alterados" }),
             el("th", { texto: "Observações" }),
+            el("th", { texto: "" }),
           ),
         );
         const tbody = el("tbody");
@@ -141,7 +184,7 @@ export async function renderizarColetas(container: HTMLElement, ctx: ContextoApp
               el("td", {
                 classe: "suave",
                 texto: "Nenhuma coleta realizada.",
-                attrs: { colspan: "9" },
+                attrs: { colspan: "10" },
               }),
             ),
           );
@@ -202,6 +245,7 @@ export async function renderizarColetas(container: HTMLElement, ctx: ContextoApp
                 celRem,
                 celAlt,
                 el("td", {}, el("pre", { classe: "mensagem", texto: c.avisos })),
+                el("td", {}, podeApagar(c) ? botaoApagar(c) : ""),
               ),
             );
           }

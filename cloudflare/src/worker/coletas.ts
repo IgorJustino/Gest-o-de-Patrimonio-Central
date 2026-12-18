@@ -404,6 +404,67 @@ export async function tratarDescartarColeta(env: Env, coletaId: number): Promise
   return json({ ok: true });
 }
 
+/**
+ * DELETE /api/coletas/:id — apaga uma coleta enviada por engano.
+ *
+ * Uma coleta concluída só pode ser apagada se for a mais recente da sua fonte, porque a seguinte
+ * seria calculada contra ela; a anterior volta a ser a atual. Coletas pendentes que tinham esta
+ * como base deixam de poder ser concluídas e são descartadas junto.
+ */
+export async function tratarApagarColeta(env: Env, coletaId: number): Promise<Response> {
+  const coleta = await buscarColeta(env, coletaId);
+  if (!coleta) {
+    return erroJson("Coleta não encontrada.", 404);
+  }
+
+  if (coleta.situacao === "ok") {
+    const ultimas = await env.DB.prepare(
+      `SELECT id FROM coleta
+       WHERE fonte = ? AND situacao = 'ok'
+       ORDER BY id DESC
+       LIMIT 2`,
+    )
+      .bind(coleta.fonte)
+      .all<{ id: number }>();
+    const ids = ultimas.results.map((r) => r.id);
+    if (ids[0] !== coleta.id) {
+      return erroJson("Só é possível apagar a coleta mais recente da planilha.", 409);
+    }
+    if (ids.length > 1) {
+      const anterior = await env.RETRATOS.head(chaveRetrato(coleta.fonte, ids[1]!));
+      if (!anterior) {
+        return erroJson(
+          "O retrato da coleta anterior não existe mais; apagar esta deixaria a planilha sem base de comparação.",
+          409,
+        );
+      }
+    }
+  }
+
+  const pendentes = await env.DB.prepare(
+    "SELECT id FROM coleta WHERE base = ? AND situacao = 'pendente'",
+  )
+    .bind(coleta.id)
+    .all<{ id: number }>();
+  const dependentes = pendentes.results.map((r) => r.id);
+
+  const declaracoes: D1PreparedStatement[] = [];
+  for (const id of dependentes) {
+    declaracoes.push(
+      env.DB.prepare("UPDATE coleta SET situacao = 'descartada' WHERE id = ? AND situacao = 'pendente'").bind(id),
+      env.DB.prepare("DELETE FROM alteracao WHERE coleta = ?").bind(id),
+    );
+  }
+  declaracoes.push(
+    env.DB.prepare("DELETE FROM alteracao WHERE coleta = ?").bind(coleta.id),
+    env.DB.prepare("DELETE FROM coleta WHERE id = ?").bind(coleta.id),
+  );
+  await env.DB.batch(declaracoes);
+
+  await env.RETRATOS.delete([coleta.id, ...dependentes].map((id) => chaveRetrato(coleta.fonte, id)));
+  return json({ ok: true });
+}
+
 export async function tratarListarColetas(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const fonteParam = url.searchParams.get("fonte")?.trim() ?? "";

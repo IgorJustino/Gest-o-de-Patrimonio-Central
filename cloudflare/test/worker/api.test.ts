@@ -321,6 +321,84 @@ describe("Worker: fontes, coletas, retratos e alterações", () => {
     expect(await resAlt.json()).toMatchObject({ total: 0, alteracoes: [] });
   });
 
+  async function publicar(fonte: string, base: number | null, arquivo: string): Promise<number> {
+    const { id } = (await (
+      await enviar(
+        jsonReq("/api/coletas", "POST", {
+          fonte,
+          base,
+          arquivoNome: arquivo,
+          impressao: `h-${arquivo}`,
+          linhas: 1,
+          incluidos: 1,
+          removidos: 0,
+          alterados: 0,
+          avisos: "",
+        }),
+      )
+    ).json()) as { id: number };
+    await enviar(
+      new Request(`https://central.exemplo/api/coletas/${id}/retrato`, {
+        method: "PUT",
+        headers: { Cookie: cookie, "X-Requested-With": "central" },
+        body: new Uint8Array([1, 2, 3]),
+      }),
+    );
+    await enviar(
+      jsonReq(`/api/coletas/${id}/alteracoes`, "POST", {
+        alteracoes: [
+          { chave: "100", busca: "100", tipo: "incluido", campo: null, antes: null, depois: null },
+        ],
+      }),
+    );
+    expect((await enviar(jsonReq(`/api/coletas/${id}/concluir`, "POST"))).status).toBe(200);
+    return id;
+  }
+
+  it("apaga a coleta concluída mais recente e devolve a anterior como atual", async () => {
+    await criarFontePadrao("cpat");
+    const primeira = await publicar("cpat", null, "a.xlsx");
+    const segunda = await publicar("cpat", primeira, "b.xlsx");
+
+    const resAntiga = await enviar(jsonReq(`/api/coletas/${primeira}`, "DELETE"));
+    expect(resAntiga.status).toBe(409);
+
+    const res = await enviar(jsonReq(`/api/coletas/${segunda}`, "DELETE"));
+    expect(res.status).toBe(200);
+    expect(r2.objetos.has(`retratos/cpat/${segunda}.json.gz`)).toBe(false);
+    expect(r2.objetos.has(`retratos/cpat/${primeira}.json.gz`)).toBe(true);
+
+    const estado = (await (await enviar(jsonReq("/api/estado", "GET"))).json()) as {
+      fontes: Array<{ id: string; atual: { id: number } | null }>;
+    };
+    expect(estado.fontes.find((f) => f.id === "cpat")?.atual?.id).toBe(primeira);
+
+    const { coletas } = (await (await enviar(jsonReq("/api/coletas", "GET"))).json()) as {
+      coletas: Array<{ id: number }>;
+    };
+    expect(coletas.map((c) => c.id)).toEqual([primeira]);
+
+    const alt = (await (await enviar(jsonReq(`/api/alteracoes?coleta=${segunda}`, "GET"))).json()) as {
+      total: number;
+    };
+    expect(alt.total).toBe(0);
+
+    expect((await enviar(jsonReq(`/api/coletas/${segunda}`, "DELETE"))).status).toBe(404);
+    // Com a anterior de volta como atual, uma nova publicação usa ela como base.
+    await publicar("cpat", primeira, "c.xlsx");
+  });
+
+  it("apagar a única coleta deixa a planilha sem dados", async () => {
+    await criarFontePadrao("cpat");
+    const unica = await publicar("cpat", null, "errada.csv");
+    expect((await enviar(jsonReq(`/api/coletas/${unica}`, "DELETE"))).status).toBe(200);
+    const estado = (await (await enviar(jsonReq("/api/estado", "GET"))).json()) as {
+      fontes: Array<{ id: string; atual: unknown }>;
+    };
+    expect(estado.fontes.find((f) => f.id === "cpat")?.atual).toBeNull();
+    expect((await enviar(jsonReq("/api/coletas/abc", "DELETE"))).status).toBe(400);
+  });
+
   it("limita paginação de /api/alteracoes ao intervalo válido", async () => {
     await criarFontePadrao("cpat");
     const { id } = (await (

@@ -1,5 +1,6 @@
 import { tratarLogin, tratarLogout, verificarSessao } from "./autenticacao.js";
 import {
+  tratarApagarColeta,
   tratarConcluirColeta,
   tratarCriarColeta,
   tratarDescartarColeta,
@@ -82,6 +83,16 @@ async function rotearApi(request: Request, env: Env, caminho: string): Promise<R
     if (metodo === "GET") {
       return tratarListarColetas(request, env);
     }
+  }
+
+  const mColeta = /^\/api\/coletas\/([^/]+)$/.exec(caminho);
+  if (mColeta && metodo === "DELETE") {
+    const coletaRaw = decodificarParametro(mColeta[1]!);
+    const coletaId = coletaRaw === null ? null : validarInteiroPositivo(coletaRaw);
+    if (coletaId === null) {
+      return erroJson("Identificador de coleta inválido.", 400);
+    }
+    return tratarApagarColeta(env, coletaId);
   }
 
   const mColetaAcao = /^\/api\/coletas\/([^/]+)\/(retrato|alteracoes|concluir|descartar)$/.exec(caminho);

@@ -12,6 +12,7 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from .autenticacao import tratar_login, tratar_logout, verificar_sessao
 from .banco import fechar_db
 from .coletas import (
+    tratar_apagar_coleta,
     tratar_concluir_coleta,
     tratar_criar_coleta,
     tratar_descartar_coleta,
@@ -190,6 +191,16 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         if request.method == "POST":
             return tratar_criar_coleta(request)
         return tratar_listar_coletas(request)
+
+    @app.route("/api/coletas/<coleta_raw>", methods=["DELETE"])
+    def rota_coleta_apagar(coleta_raw: str) -> Response:
+        erro = _exigir_csrf_e_sessao()
+        if erro is not None:
+            return erro
+        coleta_id = validar_inteiro_positivo(coleta_raw)
+        if coleta_id is None:
+            return erro_json("Identificador de coleta inválido.", 400)
+        return tratar_apagar_coleta(coleta_id)
 
     @app.route("/api/coletas/<coleta_raw>/retrato", methods=["PUT"])
     def rota_coleta_retrato(coleta_raw: str) -> Response:

@@ -222,6 +222,17 @@ export function descartarColeta(
   );
 }
 
+export function apagarColeta(
+  coletaId: number,
+  fetchFn: FetchFn = globalThis.fetch,
+): Promise<{ ok: boolean }> {
+  return requisicaoJson<{ ok: boolean }>(
+    `/api/coletas/${encodeURIComponent(String(coletaId))}`,
+    { method: "DELETE" },
+    fetchFn,
+  );
+}
+
 export function listarColetas(
   fonte = "",
   limite = 200,

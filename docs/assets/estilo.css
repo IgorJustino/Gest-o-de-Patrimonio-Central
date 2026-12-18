@@ -1,0 +1,11 @@
+:root { --theme-color: #1f4e79; }
+.markdown-section { max-width: 960px; }
+.markdown-section table { display: table; width: 100%; font-size: 0.9em; }
+.markdown-section td, .markdown-section th { vertical-align: top; }
+.markdown-section .mermaid { text-align: center; margin: 1.5em 0; }
+.legenda { text-align: center; font-size: 0.85em; color: #555; margin-top: -0.5em; }
+.selo { display: inline-block; padding: 0 6px; border-radius: 4px; font-size: 0.8em; font-weight: 600; }
+.selo.ok { background: #e3f1e6; color: #1e6b34; }
+.selo.div { background: #fdf0d5; color: #8a5a00; }
+.selo.pend { background: #e8eef7; color: #1f4e79; }
+.selo.prop { background: #f1e6f7; color: #6b2a8a; }

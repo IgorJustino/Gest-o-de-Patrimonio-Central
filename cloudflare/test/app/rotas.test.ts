@@ -6,8 +6,7 @@ import {
   linkCadastro,
   linkComparar,
   linkOcorrencias,
-  linkPatrimonio,
-} from "../../src/app/rotas.js";
+  linkPatrimonio, linkSubstituir } from "../../src/app/rotas.js";
 
 describe("rotas por hash", () => {
   it("reconhece rotas principais", () => {
@@ -17,6 +16,10 @@ describe("rotas por hash", () => {
     expect(analisarHash("#/entrar")).toEqual({ tela: "entrar" });
     expect(analisarHash("#/comparar")).toEqual({ tela: "comparar" });
     expect(analisarHash("#/enviar")).toEqual({ tela: "enviar" });
+    expect(analisarHash("#/enviar?fonte=cpat&substituir=7")).toEqual({
+      tela: "enviar", fonte: "cpat", substituir: 7,
+    });
+    expect(analisarHash(linkSubstituir("cpat", 7))).toEqual({ tela: "enviar", fonte: "cpat", substituir: 7 });
     expect(analisarHash("#/coletas")).toEqual({ tela: "coletas" });
     expect(analisarHash("#/cadastro")).toEqual({ tela: "cadastro" });
     expect(analisarHash("#/carga")).toEqual({ tela: "carga" });

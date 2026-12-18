@@ -27,7 +27,7 @@ export type Rota =
       pagina?: number;
     }
   | { tela: "alteracoes"; fonte?: string; tipo?: string; coleta?: number; pagina?: number }
-  | { tela: "enviar" }
+  | { tela: "enviar"; fonte?: string; substituir?: number }
   | { tela: "coletas" }
   | { tela: "cadastro"; q?: string; filtro?: string; pagina?: number }
   | { tela: "bem"; numero: string }
@@ -80,7 +80,15 @@ export function analisarHash(hashBruto: string): Rota {
     if (pagina !== undefined) rota.pagina = pagina;
     return rota;
   }
-  if (caminho === "/enviar") return { tela: "enviar" };
+  if (caminho === "/enviar") {
+    const params = new URLSearchParams(queryBruta);
+    const rota: Rota = { tela: "enviar" };
+    const fonte = params.get("fonte")?.trim();
+    const substituir = inteiroPositivo(params.get("substituir"));
+    if (fonte) rota.fonte = fonte;
+    if (substituir !== undefined) rota.substituir = substituir;
+    return rota;
+  }
   if (caminho === "/coletas") return { tela: "coletas" };
   if (caminho === "/planilhas") return { tela: "planilhas" };
   if (caminho === "/carga") return { tela: "carga" };
@@ -136,6 +144,10 @@ export function analisarHash(hashBruto: string): Rota {
 
 export function linkPatrimonio(busca: string): string {
   return `#/patrimonio/${encodeURIComponent(busca)}`;
+}
+
+export function linkSubstituir(fonte: string, coleta: number): string {
+  return `#/enviar?${new URLSearchParams({ fonte, substituir: String(coleta) }).toString()}`;
 }
 
 export function linkBem(numero: string): string {

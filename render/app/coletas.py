@@ -215,6 +215,13 @@ def tratar_criar_coleta(req: Request) -> Response:
             return erro_json("Campo 'base' inválido.", 400)
         base = int(base_raw)
 
+    substitui: int | None = None
+    if corpo.get("substitui") is not None:
+        substitui_raw = corpo.get("substitui")
+        if not eh_inteiro_seguro(substitui_raw) or substitui_raw < 1:
+            return erro_json("Campo 'substitui' inválido.", 400)
+        substitui = int(substitui_raw)
+
     arquivo_nome = corpo.get("arquivoNome")
     if (
         not isinstance(arquivo_nome, str)
@@ -272,25 +279,48 @@ def tratar_criar_coleta(req: Request) -> Response:
         _limpar_pendentes_antigas(cur, fonte)
 
         cur.execute(
-            "SELECT id FROM coleta WHERE fonte = %s AND situacao = 'ok' ORDER BY id DESC LIMIT 1",
+            "SELECT id FROM coleta WHERE fonte = %s AND situacao = 'ok' ORDER BY id DESC LIMIT 2",
             (fonte,),
         )
-        atual = cur.fetchone()
-        atual_id = atual["id"] if atual is not None else None
+        ultimas = [r["id"] for r in cur.fetchall()]
+        atual_id = ultimas[0] if ultimas else None
 
-        if base != atual_id:
-            conn.commit()
-            return erro_json(
-                "Outra publicação ocorreu; recalcule a diferença.", 409
-            )
+        if substitui is None:
+            if base != atual_id:
+                conn.commit()
+                return erro_json(
+                    "Outra publicação ocorreu; recalcule a diferença.", 409
+                )
+        else:
+            # A nova versão é comparada com a coleta anterior à substituída.
+            anterior_id = ultimas[1] if len(ultimas) > 1 else None
+            if substitui != atual_id:
+                conn.commit()
+                return erro_json(
+                    "Só é possível substituir a coleta mais recente da planilha.", 409
+                )
+            if base != anterior_id:
+                conn.commit()
+                return erro_json(
+                    "Outra publicação ocorreu; recalcule a diferença.", 409
+                )
+            if base is not None:
+                cur.execute("SELECT 1 FROM retrato WHERE coleta = %s", (base,))
+                if cur.fetchone() is None:
+                    conn.commit()
+                    return erro_json(
+                        "O retrato da coleta anterior não existe mais; "
+                        "envie a planilha como uma coleta nova.",
+                        409,
+                    )
 
         agora = agora_iso_utc()
         cur.execute(
             """
             INSERT INTO coleta (
               fonte, criada_em, concluida_em, situacao, base, arquivo_nome, impressao,
-              linhas, incluidos, removidos, alterados, avisos
-            ) VALUES (%s, %s, NULL, 'pendente', %s, %s, %s, %s, %s, %s, %s, %s)
+              linhas, incluidos, removidos, alterados, avisos, substitui
+            ) VALUES (%s, %s, NULL, 'pendente', %s, %s, %s, %s, %s, %s, %s, %s, %s)
             RETURNING id
             """,
             (
@@ -304,6 +334,7 @@ def tratar_criar_coleta(req: Request) -> Response:
                 removidos,
                 alterados,
                 avisos,
+                substitui,
             ),
         )
         inserida = cur.fetchone()
@@ -446,6 +477,29 @@ def tratar_concluir_coleta(coleta_id: int) -> Response:
         if cur.fetchone() is None:
             return erro_json("Retrato ainda não enviado para esta coleta.", 400)
 
+        cur.execute("SELECT substitui FROM coleta WHERE id = %s", (coleta["id"],))
+        linha_substitui = cur.fetchone()
+        substitui = linha_substitui["substitui"] if linha_substitui else None
+        if substitui is not None:
+            cur.execute(
+                """
+                SELECT id FROM coleta
+                WHERE fonte = %s AND situacao = 'ok'
+                ORDER BY id DESC LIMIT 2
+                """,
+                (coleta["fonte"],),
+            )
+            ultimas = [r["id"] for r in cur.fetchall()]
+            anterior_id = ultimas[1] if len(ultimas) > 1 else None
+            if not ultimas or ultimas[0] != substitui or anterior_id != coleta["base"]:
+                conn.rollback()
+                return erro_json(
+                    "Conflito ao concluir coleta: outra publicação ocorreu.", 409
+                )
+            # Apaga a versão substituída; a base (anterior a ela) volta a ser a atual por um
+            # instante e a condição abaixo confirma esta coleta sobre ela.
+            _apagar_coletas(cur, substitui, manter=coleta["id"])
+
         concluida_em = agora_iso_utc()
         cur.execute(
             """
@@ -544,6 +598,35 @@ def tratar_descartar_coleta(coleta_id: int) -> Response:
     return json_resposta({"ok": True})
 
 
+def _apagar_coletas(
+    cur: psycopg.Cursor[dict[str, Any]], coleta_id: int, *, manter: int | None = None
+) -> None:
+    """Apaga a coleta e descarta as pendentes calculadas sobre ela (exceto `manter`)."""
+    cur.execute(
+        """
+        SELECT id FROM coleta
+        WHERE id = %s OR (base = %s AND situacao = 'pendente' AND id IS DISTINCT FROM %s)
+        """,
+        (coleta_id, coleta_id, manter),
+    )
+    ids = [r["id"] for r in cur.fetchall()]
+    cur.execute("DELETE FROM alteracao WHERE coleta = ANY(%s)", (ids,))
+    cur.execute("DELETE FROM retrato WHERE coleta = ANY(%s)", (ids,))
+    cur.execute(
+        "UPDATE coleta SET situacao = 'descartada' WHERE id = ANY(%s) AND id <> %s",
+        (ids, coleta_id),
+    )
+    # Pendentes que substituiriam a coleta apagada perdem o alvo.
+    cur.execute(
+        """
+        UPDATE coleta SET situacao = 'descartada'
+        WHERE substitui = %s AND situacao = 'pendente' AND id IS DISTINCT FROM %s
+        """,
+        (coleta_id, manter),
+    )
+    cur.execute("DELETE FROM coleta WHERE id = %s", (coleta_id,))
+
+
 def tratar_apagar_coleta(coleta_id: int) -> Response:
     """Processa DELETE /api/coletas/<id>: apaga uma coleta enviada por engano.
 
@@ -586,21 +669,7 @@ def tratar_apagar_coleta(coleta_id: int) -> Response:
                         409,
                     )
 
-        cur.execute(
-            """
-            SELECT id FROM coleta
-            WHERE id = %s OR (base = %s AND situacao = 'pendente')
-            """,
-            (coleta["id"], coleta["id"]),
-        )
-        ids = [r["id"] for r in cur.fetchall()]
-        cur.execute("DELETE FROM alteracao WHERE coleta = ANY(%s)", (ids,))
-        cur.execute("DELETE FROM retrato WHERE coleta = ANY(%s)", (ids,))
-        cur.execute(
-            "UPDATE coleta SET situacao = 'descartada' WHERE id = ANY(%s) AND id <> %s",
-            (ids, coleta["id"]),
-        )
-        cur.execute("DELETE FROM coleta WHERE id = %s", (coleta["id"],))
+        _apagar_coletas(cur, coleta["id"])
     conn.commit()
     return json_resposta({"ok": True})
 

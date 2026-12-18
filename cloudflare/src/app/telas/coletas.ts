@@ -8,7 +8,7 @@ import {
   formatarNumero,
   limparElemento,
 } from "../dom.js";
-import { linkAlteracoes } from "../rotas.js";
+import { linkAlteracoes, linkSubstituir } from "../rotas.js";
 import type { Coleta } from "../../tipos.js";
 import type { ContextoApp } from "./comum.js";
 
@@ -93,6 +93,23 @@ export async function renderizarColetas(container: HTMLElement, ctx: ContextoApp
     if (c.situacao !== "ok") return true;
     const fonte = ctx.estado.fontes.find((f) => f.id === c.fonte);
     return fonte?.atual?.id === c.id;
+  }
+
+  /** Só a coleta concluída mais recente de cada planilha pode ser substituída. */
+  function podeSubstituir(c: Coleta): boolean {
+    if (c.situacao !== "ok") return false;
+    return ctx.estado.fontes.find((f) => f.id === c.fonte)?.atual?.id === c.id;
+  }
+
+  function botaoSubstituir(c: Coleta): HTMLElement {
+    return el("a", {
+      classe: "botao secundario compacto",
+      texto: "Substituir",
+      attrs: {
+        href: linkSubstituir(c.fonte, c.id),
+        title: "Enviar a versão atualizada deste arquivo; esta coleta é apagada e substituída",
+      },
+    });
   }
 
   function botaoApagar(c: Coleta): HTMLElement {
@@ -245,7 +262,9 @@ export async function renderizarColetas(container: HTMLElement, ctx: ContextoApp
                 celRem,
                 celAlt,
                 el("td", {}, el("pre", { classe: "mensagem", texto: c.avisos })),
-                el("td", {}, podeApagar(c) ? botaoApagar(c) : ""),
+                el("td", { classe: "acoes-coleta" },
+                  podeSubstituir(c) ? botaoSubstituir(c) : "",
+                  podeApagar(c) ? botaoApagar(c) : ""),
               ),
             );
           }

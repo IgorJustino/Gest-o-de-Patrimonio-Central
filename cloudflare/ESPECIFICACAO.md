@@ -133,6 +133,7 @@ com status adequado (400, 401, 404, 409, 413, 429).
 | `POST /api/coletas/:id/concluir` | Confere que o retrato existe no R2 e que `base` ainda é a atual (senão 409); marca `ok` e `concluidaEm`. Atômico (um `DB.batch`). |
 | `POST /api/coletas/:id/descartar` | Marca `descartada` e apaga o retrato do R2. |
 | `DELETE /api/coletas/:id` | Apaga uma coleta enviada por engano: alterações, retrato e o registro. Se `ok`, só a mais recente da fonte (senão 409) e só se o retrato da anterior existir; a anterior volta a ser a atual. Pendentes com `base` igual a ela são descartadas. |
+| `POST /api/coletas` com `substitui` | Só na versão Render. `substitui` = coleta `ok` mais recente da fonte e `base` = a coleta `ok` anterior a ela (ou `null`); senão 409. Ao concluir, a substituída é apagada na mesma transação, como no `DELETE`. |
 | `GET /api/coletas?fonte=&limite=` | Histórico (mais recentes primeiro, limite ≤ 200). |
 | `GET /api/alteracoes?fonte=&tipo=&coleta=&busca=&pagina=` | Alterações **apenas de coletas `ok`**, com a data da coleta; paginação 50, limitada ao intervalo válido; total. |
 | `GET /api/alteracoes/exportar?fonte=&tipo=&coleta=&busca=` | Exportação de alterações de coletas `ok` em uma única consulta com `LIMIT 20000` (cabeçalho `X-Truncado: 1` se atingido). |

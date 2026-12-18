@@ -187,7 +187,7 @@ async function renderizarRota(): Promise<void> {
       await renderizarAlteracoes(conteudo, ctx, rota);
       break;
     case "enviar":
-      renderizarEnviar(conteudo, ctx);
+      renderizarEnviar(conteudo, ctx, rota);
       break;
     case "coletas":
       await renderizarColetas(conteudo, ctx);

@@ -45,6 +45,7 @@ export interface ParametrosRetrato {
 export interface ParametrosPublicacao {
   fonte: string;
   base: number | null;
+  substitui?: number | null;
   arquivoNome: string;
   tamanho: number;
   sha256: string;
@@ -106,6 +107,7 @@ export async function publicarColeta(
       {
         fonte: params.fonte,
         base: params.base,
+        substitui: params.substitui ?? null,
         arquivoNome: params.arquivoNome,
         impressao: params.impressao,
         linhas: params.leitura.itens.length,

@@ -18,6 +18,8 @@ export class ErroApi extends Error {
 export interface DadosCriarColeta {
   fonte: string;
   base: number | null;
+  /** Coleta mais recente que esta nova versão substitui (apagada ao concluir). */
+  substitui?: number | null;
   arquivoNome: string;
   impressao: string;
   linhas: number;

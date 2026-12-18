@@ -2119,3 +2119,20 @@ tr.pat-divergente > th {
   color: var(--suave);
   font-weight: 500;
 }
+
+/* Coletas: substituir / apagar lado a lado */
+.acoes-coleta {
+  white-space: nowrap;
+}
+.acoes-coleta > * + * {
+  margin-left: 6px;
+}
+.aviso-substituicao {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--aviso-borda);
+  border-left-width: 4px;
+  border-radius: 8px;
+  background: var(--aviso-fundo);
+  color: var(--aviso);
+}

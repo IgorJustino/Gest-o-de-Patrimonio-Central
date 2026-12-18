@@ -865,13 +865,16 @@ def test_limite_8mb_em_fontes_e_alteracoes(app_factory) -> None:
     assert res_alt.status_code == 413
 
 
-def _publicar(s: _SessaoHelper, fonte: str, base: int | None, arquivo: str) -> int:
+def _publicar(
+    s: _SessaoHelper, fonte: str, base: int | None, arquivo: str, substitui: int | None = None
+) -> int:
     cid = s.req_json(
         "/api/coletas",
         "POST",
         {
             "fonte": fonte,
             "base": base,
+            "substitui": substitui,
             "arquivoNome": arquivo,
             "impressao": f"h-{arquivo}",
             "linhas": 1,
@@ -940,3 +943,45 @@ def test_apagar_unica_coleta_deixa_fonte_sem_dados(app_factory) -> None:
     coletas = s.req_json("/api/coletas", "GET").get_json()["coletas"]
     assert [(c["id"], c["situacao"]) for c in coletas] == [(pendente, "descartada")]
     assert s.req_json("/api/coletas/abc", "DELETE").status_code == 400
+
+
+def test_substitui_coleta_mais_recente_e_apaga_a_antiga(app_factory) -> None:
+    s = _SessaoHelper(app_factory())
+    s.criar_fonte_padrao("cpat")
+    primeira = _publicar(s, "cpat", None, "a.xlsx")
+    segunda = _publicar(s, "cpat", primeira, "b.xlsx")
+
+    corpo = {"fonte": "cpat", "arquivoNome": "x.xlsx", "impressao": "hx", "linhas": 1,
+             "incluidos": 0, "removidos": 0, "alterados": 0, "avisos": ""}
+    # Só a mais recente pode ser substituída, e a base tem de ser a anterior a ela.
+    assert s.req_json("/api/coletas", "POST", {**corpo, "base": None, "substitui": primeira}).status_code == 409
+    assert s.req_json("/api/coletas", "POST", {**corpo, "base": segunda, "substitui": segunda}).status_code == 409
+
+    nova = _publicar(s, "cpat", primeira, "b-corrigida.xlsx", substitui=segunda)
+
+    estado = s.req_json("/api/estado", "GET").get_json()
+    atual = next(f for f in estado["fontes"] if f["id"] == "cpat")["atual"]
+    assert atual["id"] == nova and atual["base"] == primeira
+    coletas = s.req_json("/api/coletas", "GET").get_json()["coletas"]
+    assert [c["id"] for c in coletas] == [nova, primeira]
+    assert s.req_json(f"/api/retratos/cpat/{segunda}", "GET").status_code == 404
+    assert s.req_json(f"/api/alteracoes?coleta={segunda}", "GET").get_json()["total"] == 0
+    assert s.req_json(f"/api/alteracoes?coleta={nova}", "GET").get_json()["total"] == 1
+
+
+def test_substitui_unica_coleta_e_conflito_com_outra_publicacao(app_factory) -> None:
+    s = _SessaoHelper(app_factory())
+    s.criar_fonte_padrao("cpat")
+    unica = _publicar(s, "cpat", None, "a.xlsx")
+    nova = _publicar(s, "cpat", None, "a2.xlsx", substitui=unica)
+    coletas = s.req_json("/api/coletas", "GET").get_json()["coletas"]
+    assert [c["id"] for c in coletas] == [nova]
+
+    pendente = s.req_json("/api/coletas", "POST", {
+        "fonte": "cpat", "base": None, "substitui": nova, "arquivoNome": "z.xlsx",
+        "impressao": "hz", "linhas": 1, "incluidos": 0, "removidos": 0, "alterados": 0,
+        "avisos": "",
+    }).get_json()["id"]
+    s.req_bytes(f"/api/coletas/{pendente}/retrato", "PUT", bytes([1]))
+    _publicar(s, "cpat", nova, "outra.xlsx")
+    assert s.req_json(f"/api/coletas/{pendente}/concluir", "POST").status_code == 409

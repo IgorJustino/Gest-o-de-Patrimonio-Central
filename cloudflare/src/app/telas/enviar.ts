@@ -10,16 +10,18 @@ import {
   type Leitura,
   type Retrato,
 } from "../../tipos.js";
-import { ErroApi } from "../api.js";
+import { baixarRetratoBytes, ErroApi } from "../api.js";
 import {
   cabecalhoPagina,
   caixaAviso,
   caixaErro,
   el,
   envolverTabela,
+  formatarData,
   formatarNumero,
   limparElemento,
 } from "../dom.js";
+import { descompactar } from "../../nucleo/impressao.js";
 import { publicarColeta } from "../publicacao.js";
 import { extrairMensagemErro, type ContextoApp } from "./comum.js";
 
@@ -92,12 +94,37 @@ function lerNoWorker(
   });
 }
 
-export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void {
+/** Retrato da coleta anterior à substituída: a nova versão é comparada com ele. */
+async function carregarRetratoBase(fonte: string, base: number | null): Promise<Retrato | null> {
+  if (base === null) return null;
+  try {
+    const bytes = await baixarRetratoBytes(fonte, base, `base-${base}`);
+    return JSON.parse(await descompactar(bytes)) as Retrato;
+  } catch {
+    throw new Error("Não foi possível carregar a coleta anterior; envie a planilha como uma coleta nova.");
+  }
+}
+
+export function renderizarEnviar(
+  container: HTMLElement,
+  ctx: ContextoApp,
+  opcoes: { fonte?: string; substituir?: number } = {},
+): void {
+  const fonteSubstituida = opcoes.substituir === undefined
+    ? undefined
+    : ctx.estado.fontes.find((f) => f.id === opcoes.fonte && f.atual?.id === opcoes.substituir);
+  const substituida = fonteSubstituida?.atual ?? null;
+
   container.appendChild(
-    cabecalhoPagina("Enviar planilha", {
+    cabecalhoPagina(substituida ? "Substituir planilha" : "Enviar planilha", {
       subtitulo: "A leitura e a comparação ocorrem no navegador antes da publicação",
     }),
   );
+  if (opcoes.substituir !== undefined && !substituida) {
+    container.appendChild(caixaAviso(
+      "Essa coleta não é mais a mais recente da planilha e não pode ser substituída. Envie como uma coleta nova.",
+    ));
+  }
 
   if (ctx.estado.fontes.length === 0) {
     container.appendChild(
@@ -136,6 +163,10 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
   for (const f of ctx.estado.fontes) {
     selFonte.appendChild(el("option", { texto: `${f.nome} (${f.id})`, attrs: { value: f.id } }));
   }
+  if (opcoes.fonte && ctx.estado.fontes.some((f) => f.id === opcoes.fonte)) {
+    selFonte.value = opcoes.fonte;
+  }
+  if (substituida) selFonte.disabled = true;
 
   const inputArquivo = el("input", {
     attrs: {
@@ -163,6 +194,17 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
     inputArquivo,
     zonaSoltar,
   );
+  if (substituida && fonteSubstituida) {
+    container.appendChild(el("div", { classe: "aviso-substituicao" },
+      el("strong", { texto: "Substituindo: " }),
+      document.createTextNode(
+        `${fonteSubstituida.nome}, arquivo ${substituida.arquivoNome} ` +
+        `(enviado em ${formatarData(substituida.concluidaEm ?? substituida.criadaEm)}). ` +
+        "A nova versão é comparada com a coleta anterior a ele; ao publicar, a coleta antiga " +
+        "e as alterações dela são apagadas do banco.",
+      ),
+    ));
+  }
   container.appendChild(painelEnvio);
 
   const areaStatus = el("div");
@@ -203,11 +245,15 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
       limparElemento(areaStatus);
 
       if (fonte.atual && fonte.atual.impressao === impressao) {
-        areaStatus.appendChild(caixaAviso("Arquivo sem alteração desde a última coleta."));
+        areaStatus.appendChild(caixaAviso(substituida
+          ? "Este arquivo é idêntico ao que está sendo substituído."
+          : "Arquivo sem alteração desde a última coleta."));
         return;
       }
 
-      const anterior = await resolverRetratoAnterior(fonte, ctx.retratos);
+      const anterior = substituida
+        ? await carregarRetratoBase(fonte.id, substituida.base)
+        : await resolverRetratoAnterior(fonte, ctx.retratos);
       const diferenca = compararRetrato(anterior, leitura);
 
       definirEtapa(2);
@@ -371,7 +417,7 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
     }
 
     const btnPublicar = el("button", {
-      texto: "Publicar coleta",
+      texto: substituida ? "Substituir coleta" : "Publicar coleta",
       attrs: { type: "button" },
     }) as HTMLButtonElement;
     const btnCancelar = el("button", {
@@ -401,7 +447,8 @@ export function renderizarEnviar(container: HTMLElement, ctx: ContextoApp): void
         await publicarColeta(
           {
             fonte: fonte.id,
-            base: fonte.atual?.id ?? null,
+            base: substituida ? substituida.base : fonte.atual?.id ?? null,
+            substitui: substituida?.id ?? null,
             arquivoNome: arquivo.name,
             tamanho: bytes.byteLength,
             sha256,

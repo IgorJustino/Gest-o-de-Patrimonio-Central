@@ -49,6 +49,16 @@ export interface Leitura {
   semNumero: number; // linhas sem patrimônio, ignoradas
   repetidos: number; // ocorrências além da primeira de um mesmo patrimônio
   vagos: number; // linhas com número reservado (VAGO), ignoradas
+  /** Linhas preenchidas que não viraram item (sem número ou VAGO na coluna de patrimônio). */
+  ignoradas: LinhaIgnorada[];
+}
+
+/** Linha da planilha descartada na leitura, preservada para virar ocorrência no cadastro. */
+export interface LinhaIgnorada {
+  linha: number; // linha real na planilha (1 = primeira)
+  motivo: "sem_numero" | "vago";
+  patrimonio: string; // valor da coluna de patrimônio após limpar ("" se vazio)
+  dados: Record<string, string>; // colunas preenchidas da linha, como em Item.dados
 }
 
 /** Retrato completo de uma fonte numa coleta. Guardado no R2 como JSON compactado (gzip). */
@@ -63,6 +73,8 @@ export interface Retrato {
   linhaCabecalho: number;
   colunas: string[];
   itens: Item[];
+  /** Ausente em retratos gerados antes do cadastro (Fase 1); tratar como []. */
+  ignoradas?: LinhaIgnorada[];
 }
 
 export type TipoAlteracao = "incluido" | "removido" | "alterado";
@@ -119,4 +131,125 @@ export interface Estado {
 export interface LeitorXlsx {
   nomesAbas(bytes: Uint8Array): Promise<string[]>;
   linhas(bytes: Uint8Array, aba: string): Promise<unknown[][]>;
+}
+
+/* ------------------------------------------------------------------------------------------------
+ * Cadastro do acervo (Fase 1). Regras RN75–RN79 em docs/RegrasDeNegocio/3.RegrasDeNegocio.md.
+ * API em docs/Arquitetura/8.4.Cadastro.md. Implementado apenas no servidor Render (render/).
+ * ---------------------------------------------------------------------------------------------- */
+
+/** Parâmetros da classificação de uma carga (núcleo: classificarCarga). */
+export interface OpcoesCarga {
+  /** Coluna da fonte principal com a conta contábil. Padrão: "Conta SIAFI". */
+  colunaConta: string;
+  /** Conta que identifica bem de acervo (RN72). Padrão: "123110406". Comparada por chaveBusca. */
+  contaAcervo: string;
+}
+
+/** Fonte usada numa carga, já com o retrato da coleta atual carregado. */
+export interface FonteDaCarga {
+  fonte: string; // id da fonte
+  coleta: number;
+  retrato: Retrato;
+}
+
+/** Bem aceito na carga (um por número, RN75). */
+export interface BemCarga {
+  numero: string; // chaveBusca do patrimônio: identidade do bem (corrige AF01)
+  patrimonio: string; // como na planilha principal
+  campos: Partial<Record<CampoComparavel, string>>; // da fonte principal
+  conta: string | null; // valor de colunaConta, se houver
+  acervo: boolean; // conta === contaAcervo (por chaveBusca) OU presente em alguma fonte complementar (RN72)
+  dados: Record<string, string>; // todas as colunas da linha na fonte principal
+  complementos: Record<string, Record<string, string>>; // fonte complementar -> colunas da linha
+  linha: number; // linha na fonte principal
+  textoBusca: string; // semAcento de todos os valores (principal e complementos), separados por espaço
+}
+
+/** Número reservado sem bem (RN78): item da fonte principal cuja descrição é VAGO (ehVago). */
+export interface NumeroVago {
+  numero: string;
+  patrimonio: string;
+  linha: number;
+}
+
+export type TipoOcorrencia =
+  | "repetido" // número repetido na mesma fonte: todas as linhas rejeitadas (RN77)
+  | "ausente_principal" // número de fonte complementar ausente na fonte principal (RN79)
+  | "rejeitado_principal" // número de fonte complementar cujo número foi rejeitado na principal
+  | "sem_numero"; // linha sem número ou com VAGO na coluna de patrimônio
+
+export interface OcorrenciaCarga {
+  tipo: TipoOcorrencia;
+  fonte: string;
+  numero: string | null; // chaveBusca, null para sem_numero
+  patrimonio: string;
+  linha: number;
+  descricao: string; // explicação legível, em português
+  dados: Record<string, string>;
+}
+
+export interface ResumoCarga {
+  bens: number;
+  acervo: number;
+  vagos: number;
+  ocorrencias: number;
+  porTipo: Record<TipoOcorrencia, number>;
+}
+
+/** Resultado da simulação: nada é gravado até a confirmação. */
+export interface ResultadoCarga {
+  bens: BemCarga[];
+  vagos: NumeroVago[];
+  ocorrencias: OcorrenciaCarga[];
+  resumo: ResumoCarga;
+}
+
+/** Registro de carga no servidor. */
+export interface Carga {
+  id: number;
+  criadaEm: string;
+  concluidaEm: string | null;
+  situacao: "pendente" | "ok" | "descartada";
+  fontePrincipal: string;
+  coletaPrincipal: number;
+  complementares: Array<{ fonte: string; coleta: number }>;
+  bens: number;
+  vagos: number;
+  ocorrencias: number;
+  incluidos: number; // preenchidos na conclusão
+  alterados: number;
+  ausentes: number;
+  reaparecidos: number;
+}
+
+/** Bem no cadastro (GET /api/cadastro e ficha). */
+export interface BemCadastro {
+  numero: string;
+  patrimonio: string;
+  campos: Partial<Record<CampoComparavel, string>>;
+  conta: string | null;
+  acervo: boolean;
+  presente: boolean; // false = ausente na última carga (não é apagado)
+  dados: Record<string, string>;
+  complementos: Record<string, Record<string, string>>;
+  criadoEm: string;
+  atualizadoEm: string;
+}
+
+export type TipoEventoBem = "incluido" | "alterado" | "ausente" | "reaparecido";
+
+export interface EventoBem {
+  id: number;
+  carga: number;
+  tipo: TipoEventoBem;
+  campo: string | null; // "descricao", "conta", "acervo", "dados:<coluna>", "<fonte>:<coluna>"
+  antes: string | null;
+  depois: string | null;
+  momento: string;
+}
+
+export interface Ocorrencia extends OcorrenciaCarga {
+  id: number;
+  carga: number;
 }

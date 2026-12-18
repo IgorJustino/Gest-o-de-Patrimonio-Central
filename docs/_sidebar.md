@@ -31,6 +31,7 @@
   - [8.1. Visão arquitetural](/Arquitetura/8.1.VisaoArquitetural.md)
   - [8.2. Implantação](/Arquitetura/8.2.Implantacao.md)
   - [8.3. Decisões de arquitetura](/Arquitetura/8.3.Decisoes.md)
+  - [8.4. Cadastro do acervo (especificação)](/Arquitetura/8.4.Cadastro.md)
 
 - **9. Dados**
   - [9.1. Importação de planilhas](/Dados/9.1.ImportacaoDePlanilhas.md)

@@ -7,6 +7,7 @@ import type {
   OpcoesCarga,
   ResumoCarga,
   ResultadoCarga,
+  TipoOcorrenciaSimulada,
 } from "../tipos.js";
 import { chaveBusca, ehVago, semAcento } from "./normalizacao.js";
 
@@ -164,7 +165,7 @@ export function classificarCarga(
     sem_numero: 0,
   };
   for (const ocorrencia of ocorrencias) {
-    porTipo[ocorrencia.tipo]++;
+    porTipo[ocorrencia.tipo as TipoOcorrenciaSimulada]++; // a simulação só produz estes tipos
   }
   return {
     bens,

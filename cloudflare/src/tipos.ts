@@ -177,7 +177,12 @@ export type TipoOcorrencia =
   | "repetido" // número repetido na mesma fonte: todas as linhas rejeitadas (RN77)
   | "ausente_principal" // número de fonte complementar ausente na fonte principal (RN79)
   | "rejeitado_principal" // número de fonte complementar cujo número foi rejeitado na principal
-  | "sem_numero"; // linha sem número ou com VAGO na coluna de patrimônio
+  | "sem_numero" // linha sem número ou com VAGO na coluna de patrimônio
+  | "vago_cadastrado" // bem do cadastro cujo número passou a VAGO (RN80; gerada na conclusão)
+  | "repetido_cadastrado"; // bem do cadastro cujo número veio repetido (RN82; gerada na conclusão)
+
+/** Tipos que a simulação no navegador produz; os demais vêm do servidor. */
+export type TipoOcorrenciaSimulada = Exclude<TipoOcorrencia, "vago_cadastrado" | "repetido_cadastrado">;
 
 export interface OcorrenciaCarga {
   tipo: TipoOcorrencia;
@@ -194,7 +199,7 @@ export interface ResumoCarga {
   acervo: number;
   vagos: number;
   ocorrencias: number;
-  porTipo: Record<TipoOcorrencia, number>;
+  porTipo: Record<TipoOcorrenciaSimulada, number>;
 }
 
 /** Resultado da simulação: nada é gravado até a confirmação. */

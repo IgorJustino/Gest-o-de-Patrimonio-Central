@@ -1,5 +1,5 @@
 import { classificarCarga, OPCOES_CARGA_PADRAO } from "../../nucleo/cadastro.js";
-import type { Estado, FonteDaCarga, ResultadoCarga, TipoOcorrencia } from "../../tipos.js";
+import type { Estado, FonteDaCarga, ResultadoCarga, TipoOcorrenciaSimulada } from "../../tipos.js";
 import type { DadosCriarCarga } from "../api.js";
 import { publicarCarga } from "../carga-envio.js";
 import { cabecalhoPagina, el, formatarData, formatarNumero } from "../dom.js";
@@ -91,7 +91,8 @@ export function renderizarCarga(container: HTMLElement, ctx: ContextoApp): void 
   ): void {
     const { resumo, ocorrencias } = simulacao;
     const amostra = ocorrencias.slice(0, MAX_AMOSTRA);
-    const porTipo = Object.entries(ROTULOS_OCORRENCIAS) as Array<[TipoOcorrencia, string]>;
+    const porTipo = (Object.keys(resumo.porTipo) as TipoOcorrenciaSimulada[])
+      .map((tipo): [TipoOcorrenciaSimulada, string] => [tipo, ROTULOS_OCORRENCIAS[tipo]]);
     const confirmar = el("button", { texto: "Confirmar carga", attrs: { type: "button" } });
     previa.appendChild(el("div", {},
       el("h2", { texto: "Resultado da simulação" }),

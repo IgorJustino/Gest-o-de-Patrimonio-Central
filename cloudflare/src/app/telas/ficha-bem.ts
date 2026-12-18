@@ -123,6 +123,7 @@ export async function renderizarFichaBem(container: HTMLElement, ctx: ContextoAp
       subtitulo: bem?.campos.descricao,
       acoes: bem ? [selosBem(bem), voltar] : [voltar],
     }),
+      ...(bem && vago ? [caixaAviso("Número passou a constar como VAGO; o bem foi preservado como ausente.")] : []),
       bem ? dadosBem(bem, nomesFontes) : caixaAviso(vago ? "Número vago." : "Número registrado somente em ocorrências."),
       el("h2", { texto: "Histórico do bem" }),
       historicoBem(eventos, nomesFontes),

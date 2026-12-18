@@ -32,6 +32,8 @@ LIMITE_NUMERO = 255
 LOCK_CONCLUSAO_CADASTRO = 839201476
 CAMPOS_COMPARAVEIS = CAMPOS_VALIDOS - {"patrimonio"}
 TIPOS_OCORRENCIA = {"repetido", "ausente_principal", "rejeitado_principal", "sem_numero"}
+# Geradas na conclusão, ao comparar a carga com o cadastro (RN80, RN82).
+TIPOS_OCORRENCIA_CADASTRO = {"vago_cadastrado", "repetido_cadastrado"}
 
 # Mesmos caracteres invisíveis e espaços de limpar() no núcleo TypeScript.
 INVISIVEIS = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060\ufeff]")
@@ -468,6 +470,40 @@ def _registrar_alteracoes(
     return contagens
 
 
+def _registrar_ocorrencias_cadastro(cur: psycopg.Cursor, carga_id: int) -> int:
+    """Compara a carga com os bens presentes no cadastro (RN80 e RN82)."""
+    cur.execute(
+        """
+        INSERT INTO ocorrencia (carga, tipo, fonte, numero, patrimonio, linha, descricao, dados)
+        SELECT c.id, 'vago_cadastrado', c.fonte_principal, b.numero, b.patrimonio,
+               (i.payload->>'linha')::bigint,
+               'Número ' || b.patrimonio || ' passou a constar como VAGO na fonte principal. '
+               || 'O bem foi preservado como ausente para revisão.',
+               b.dados
+        FROM carga c
+        JOIN carga_item i ON i.carga = c.id AND i.tipo = 'vago'
+        JOIN bem b ON b.numero = i.numero AND b.presente
+        WHERE c.id = %(carga)s
+        UNION ALL
+        SELECT c.id, 'repetido_cadastrado', c.fonte_principal, b.numero, b.patrimonio, r.linha,
+               'Número ' || b.patrimonio || ' repetido na última carga; '
+               || 'dados anteriores mantidos e bem continua presente.',
+               b.dados
+        FROM carga c
+        JOIN (
+          SELECT numero, min(linha) AS linha FROM ocorrencia o
+          WHERE o.carga = %(carga)s AND o.tipo = 'repetido'
+            AND o.fonte = (SELECT fonte_principal FROM carga WHERE id = %(carga)s)
+          GROUP BY numero
+        ) r ON true
+        JOIN bem b ON b.numero = r.numero AND b.presente
+        WHERE c.id = %(carga)s
+        """,
+        {"carga": carga_id},
+    )
+    return cur.rowcount
+
+
 def _atualizar_cadastro(
     cur: psycopg.Cursor, carga_id: int, momento: datetime
 ) -> dict[str, int]:
@@ -482,6 +518,7 @@ def _atualizar_cadastro(
         """,
         (momento, momento, carga_id),
     )
+    ocorrencias_cadastro = _registrar_ocorrencias_cadastro(cur, carga_id)
     contagens = _registrar_alteracoes(cur, carga_id, momento)
 
     cur.execute(
@@ -525,6 +562,10 @@ def _atualizar_cadastro(
           SET presente = false, carga_atualizacao = %s, atualizado_em = %s
           WHERE b.presente AND NOT EXISTS (
             SELECT 1 FROM itens i WHERE i.numero = b.numero
+          ) AND NOT EXISTS (
+            -- RN82: número repetido na principal mantém o bem com os dados da última carga válida.
+            SELECT 1 FROM ocorrencia o
+            WHERE o.carga = %s AND o.tipo = 'repetido_cadastrado' AND o.numero = b.numero
           )
           RETURNING id
         ), eventos AS (
@@ -540,13 +581,13 @@ def _atualizar_cadastro(
         """,
         (
             carga_id, carga_id, carga_id, momento, momento,
-            carga_id, momento, carga_id, momento,
+            carga_id, momento, carga_id, momento, carga_id,
             carga_id, momento, carga_id, momento,
         ),
     )
     transicoes = cur.fetchone()
     assert transicoes is not None
-    return {**contagens, **transicoes}
+    return {**contagens, **transicoes, "ocorrencias_cadastro": ocorrencias_cadastro}
 
 
 def tratar_concluir_carga(carga_id: int) -> Response:
@@ -572,7 +613,8 @@ def tratar_concluir_carga(carga_id: int) -> Response:
             """
             UPDATE carga
             SET situacao = 'ok', concluida_em = %(momento)s, incluidos = %(incluidos)s,
-                alterados = %(alterados)s, ausentes = %(ausentes)s, reaparecidos = %(reaparecidos)s
+                alterados = %(alterados)s, ausentes = %(ausentes)s, reaparecidos = %(reaparecidos)s,
+                ocorrencias = ocorrencias + %(ocorrencias_cadastro)s
             WHERE id = %(carga_id)s
             RETURNING *
             """,
@@ -747,7 +789,8 @@ def tratar_obter_bem(consulta: str) -> Response:
         ocorrencias = cur.fetchall()
 
     return json_resposta({
-        "bem": _mapear_bem(bem) if bem is not None and not numero["vago"] else None,
+        # RN80: o bem que passou a VAGO continua visível, como ausente.
+        "bem": _mapear_bem(bem) if bem is not None else None,
         "vago": numero["vago"],
         "eventos": eventos,
         "ocorrencias": ocorrencias,
@@ -769,7 +812,7 @@ def tratar_consultar_ocorrencias(req: Request, *, exportar: bool = False) -> Res
     else:
         condicoes.append(f"o.carga = (SELECT id FROM carga {ULTIMA_CARGA})")
     if tipo:
-        if tipo not in TIPOS_OCORRENCIA:
+        if tipo not in TIPOS_OCORRENCIA | TIPOS_OCORRENCIA_CADASTRO:
             return erro_json("Parâmetro 'tipo' inválido.", 400)
         condicoes.append("o.tipo = %s")
         parametros.append(tipo)

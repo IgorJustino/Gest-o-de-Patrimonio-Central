@@ -12,6 +12,8 @@ export const ROTULOS_OCORRENCIAS: Record<TipoOcorrencia, string> = {
   ausente_principal: "Ausente na fonte principal",
   rejeitado_principal: "Rejeitado na fonte principal",
   sem_numero: "Sem número",
+  vago_cadastrado: "Bem cadastrado virou VAGO",
+  repetido_cadastrado: "Bem cadastrado com número repetido",
 };
 
 export function tabelaOcorrencias(

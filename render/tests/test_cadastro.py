@@ -193,7 +193,8 @@ def test_alteracoes_ausencia_reaparecimento_e_historico_completo(app_factory) ->
     assert ficha["bem"]["complementos"] == atual["complementos"]
     assert not _consultar(s, "/api/bens/2")["bem"]["presente"]
     ficha_vaga = _consultar(s, "/api/bens/3")
-    assert ficha_vaga["vago"] and ficha_vaga["bem"] is None
+    # RN80: o bem que virou VAGO continua visível, como ausente.
+    assert ficha_vaga["vago"] and not ficha_vaga["bem"]["presente"]
     assert [e["tipo"] for e in ficha_vaga["eventos"]] == ["ausente", "incluido"]
     assert not _consultar(s, "/api/bens/4")["vago"]
 
@@ -404,3 +405,47 @@ def test_mudanca_so_de_linha_nao_conta_como_atualizacao(app_factory) -> None:
     ficha = _consultar(s, "/api/bens/1")
     assert ficha["bem"]["atualizadoEm"] == antes
     assert [e["tipo"] for e in ficha["eventos"]] == ["incluido"]
+
+
+def test_bem_que_vira_vago_fica_ausente_com_ocorrencia(app_factory) -> None:
+    s = _SessaoHelper(app_factory())
+    coleta = _publicar_coleta(s)
+    primeira = _criar_carga(s, coleta, bens=2)
+    _enviar_itens(s, primeira, bens=[_bem("1"), _bem("2")])
+    _concluir(s, primeira)
+
+    coleta_atual = _publicar_coleta(s, base=coleta)
+    segunda = _criar_carga(s, coleta_atual, bens=1, vagos=1)
+    _enviar_itens(s, segunda, bens=[_bem("1")], vagos=[_vago("2")])
+    resultado = _concluir(s, segunda)
+
+    assert resultado["ausentes"] == 1
+    assert resultado["ocorrencias"] == 1
+    ficha = _consultar(s, "/api/bens/2")
+    assert ficha["vago"] is True
+    assert ficha["bem"] is not None and ficha["bem"]["presente"] is False
+    assert [o["tipo"] for o in ficha["ocorrencias"]] == ["vago_cadastrado"]
+    assert [e["tipo"] for e in ficha["eventos"]] == ["ausente", "incluido"]
+
+
+def test_bem_com_numero_repetido_continua_presente(app_factory) -> None:
+    s = _SessaoHelper(app_factory())
+    coleta = _publicar_coleta(s)
+    primeira = _criar_carga(s, coleta, bens=2)
+    _enviar_itens(s, primeira, bens=[_bem("1"), _bem("2")])
+    _concluir(s, primeira)
+
+    coleta_atual = _publicar_coleta(s, base=coleta)
+    segunda = _criar_carga(s, coleta_atual, bens=1, ocorrencias=2)
+    _enviar_itens(s, segunda, bens=[_bem("1")])
+    _enviar_ocorrencias(s, segunda, _ocorrencia("2", linha=3), _ocorrencia("2", linha=4))
+    resultado = _concluir(s, segunda)
+
+    assert resultado["ausentes"] == 0
+    assert resultado["ocorrencias"] == 3
+    ficha = _consultar(s, "/api/bens/2")
+    assert ficha["bem"]["presente"] is True
+    assert ficha["bem"]["campos"]["descricao"] == "Quadro"
+    assert sorted(o["tipo"] for o in ficha["ocorrencias"]) == ["repetido", "repetido", "repetido_cadastrado"]
+    filtradas = _consultar(s, "/api/ocorrencias?tipo=repetido_cadastrado")["ocorrencias"]
+    assert [(o["numero"], o["linha"]) for o in filtradas] == [("2", 3)]

@@ -534,7 +534,7 @@ def test_exporta_alteracoes_e_sinaliza_x_truncado(app_factory, test_db_url) -> N
             "arquivoNome": "exp.xlsx",
             "impressao": "h1",
             "linhas": 1,
-            "incluidos": 20000,
+            "incluidos": 20001,
             "removidos": 0,
             "alterados": 0,
             "avisos": "",
@@ -548,7 +548,7 @@ def test_exporta_alteracoes_e_sinaliza_x_truncado(app_factory, test_db_url) -> N
             cur.executemany(
                 "INSERT INTO alteracao (coleta, fonte, chave, busca, tipo, campo, antes, depois) "
                 "VALUES (%s, 'cpat', %s, %s, 'incluido', NULL, NULL, NULL)",
-                [(cid, f"PAT-{i}", str(i)) for i in range(20000)],
+                [(cid, f"PAT-{i}", str(i)) for i in range(20001)],
             )
         conn.commit()
 
@@ -560,6 +560,16 @@ def test_exporta_alteracoes_e_sinaliza_x_truncado(app_factory, test_db_url) -> N
     dados = res_exp.get_json()
     assert len(dados["alteracoes"]) == 20000
     assert dados["truncado"] is True
+
+    # Exatamente no limite não há corte nem aviso.
+    from app import coletas
+    limite = coletas.LIMITE_EXPORTACAO_ALTERACOES
+    try:
+        coletas.LIMITE_EXPORTACAO_ALTERACOES = 20001
+        res = s.req_json(f"/api/alteracoes/exportar?coleta={cid}", "GET")
+        assert "X-Truncado" not in res.headers and res.get_json()["truncado"] is False
+    finally:
+        coletas.LIMITE_EXPORTACAO_ALTERACOES = limite
 
 
 def test_url_malformada_e_atualizacao_fonte_on_conflict(app_factory) -> None:

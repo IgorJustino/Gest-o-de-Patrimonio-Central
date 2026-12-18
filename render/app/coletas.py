@@ -845,11 +845,12 @@ def tratar_exportar_alteracoes(req: Request) -> Response:
             ORDER BY a.id DESC
             LIMIT %s
             """,
-            [*params, LIMITE_EXPORTACAO_ALTERACOES],
+            [*params, LIMITE_EXPORTACAO_ALTERACOES + 1],
         )
         linhas = cur.fetchall()
 
-    truncado = len(linhas) >= LIMITE_EXPORTACAO_ALTERACOES
+    truncado = len(linhas) > LIMITE_EXPORTACAO_ALTERACOES
+    linhas = linhas[:LIMITE_EXPORTACAO_ALTERACOES]
     cabecalhos = {"X-Truncado": "1"} if truncado else None
     return json_resposta(
         {

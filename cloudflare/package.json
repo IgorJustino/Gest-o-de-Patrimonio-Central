@@ -4,8 +4,6 @@
   "type": "module",
   "scripts": {
     "build": "esbuild src/app/main.ts src/app/leitura-worker.ts --bundle --format=esm --target=es2022 --outdir=public",
-    "dev": "npm run build && wrangler dev",
-    "deploy": "npm run build && wrangler deploy",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
@@ -15,11 +13,9 @@
     "papaparse": "^5.5.0"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20251201.0",
     "esbuild": "^0.25.0",
     "typescript": "^5.7.0",
     "vitest": "^3.2.0",
-    "wrangler": "^4.40.0",
     "@types/papaparse": "^5.3.0"
   }
 }

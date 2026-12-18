@@ -1,4 +1,4 @@
-"""Aplicação Flask substituta do Cloudflare Worker para Render + Neon."""
+"""Aplicação Flask (API e página) da Central de Planilhas, hospedada no Render com Neon."""
 
 from __future__ import annotations
 

@@ -1,5 +1,5 @@
 /**
- * Contratos compartilhados entre o núcleo (navegador), a aplicação web e o Worker.
+ * Contratos compartilhados entre o núcleo (navegador), a aplicação web e o servidor (render/app).
  * Alterar este arquivo exige atualizar ESPECIFICACAO.md.
  */
 
@@ -13,7 +13,7 @@ export const CAMPOS = {
 export type Campo = keyof typeof CAMPOS;
 export type CampoComparavel = Exclude<Campo, "patrimonio">;
 
-/** Configuração de uma planilha (fonte). Guardada no D1, tabela `fonte`. */
+/** Configuração de uma planilha (fonte). Guardada na tabela `fonte`. */
 export interface Fonte {
   id: string; // [a-z0-9_-]+, não reservado no Windows
   nome: string;
@@ -61,7 +61,7 @@ export interface LinhaIgnorada {
   dados: Record<string, string>; // colunas preenchidas da linha, como em Item.dados
 }
 
-/** Retrato completo de uma fonte numa coleta. Guardado no R2 como JSON compactado (gzip). */
+/** Retrato completo de uma fonte numa coleta. Guardado no servidor como JSON compactado (gzip). */
 export interface Retrato {
   versao: 1;
   fonte: string;
@@ -102,7 +102,7 @@ export interface Diferenca {
   bloqueio: string | null;
 }
 
-/** Registro de coleta no D1. */
+/** Registro de coleta (tabela `coleta`). */
 export interface Coleta {
   id: number;
   fonte: string;

@@ -1,21 +1,23 @@
-# Central de Planilhas na Cloudflare: especificação
+# Central de Planilhas: especificação da interface, do núcleo e da API
 
-Versão hospedada da Central de Planilhas. A versão Python em `../src/central_planilhas/` e seus
-testes em `../tests/` são a **referência de comportamento**: em caso de dúvida sobre uma regra,
-siga o código Python e seus testes. Os contratos de dados estão em `src/tipos.ts`.
+Interface e núcleo TypeScript da versão hospedada, servidos pelo Flask de `../render/` (Render +
+Neon). A versão Python em `../src/central_planilhas/` e seus testes em `../tests/` foram a
+referência de comportamento original; o contrato atual da normalização está em
+`../contrato/normalizacao.json`. Os contratos de dados estão em `src/tipos.ts`.
+
+O antigo Worker Cloudflare (D1 + R2) foi removido em 2026-12-18 e está no histórico do Git; a
+pasta mantém o nome `cloudflare/` por compatibilidade com o build.
 
 ## Arquitetura
 
 ```
-Navegador (TypeScript, public/ + src/app + src/nucleo)       Worker (src/worker)        Armazenamento
-lê XLSX/CSV, normaliza, compara com o retrato anterior  ───►  autenticação         ───►  R2: retratos/<fonte>/<coleta>.json.gz
-busca, comparação e exportação sobre os retratos         ◄───  serve retratos            D1: fonte, coleta, alteracao, tentativa_login
+Navegador (TypeScript, public/ + src/app + src/nucleo)       Servidor (render/app, Flask)   Armazenamento (Neon)
+lê XLSX/CSV, normaliza, compara com o retrato anterior  ───►  autenticação, API       ───►  PostgreSQL: fonte, coleta, alteracao,
+busca, comparação e exportação sobre os retratos         ◄───  serve retratos               retratos gzip (BYTEA), cadastro do acervo
 ```
 
-Restrições que motivam o desenho (plano gratuito): o Worker tem poucos milissegundos de CPU por
-requisição, então **nenhuma planilha é lida no servidor**; o D1 grava ~100 mil linhas/dia,
-contando índices, então **os itens não ficam no D1**, e sim num retrato por coleta no R2. O D1
-guarda apenas configurações, coletas e alterações.
+Nenhuma planilha é lida no servidor: o navegador lê, normaliza e calcula as diferenças, e o
+servidor guarda um retrato compactado por coleta, as alterações e o cadastro do acervo.
 
 ## Estrutura e responsabilidades
 
@@ -25,13 +27,11 @@ guarda apenas configurações, coletas e alterações.
 | `src/nucleo/normalizacao.ts` | `limpar`, `semAcento`, `chaveBusca`, `ehVago`. |
 | `src/nucleo/leitura.ts` | `lerArquivo(nome, bytes, fonte, leitorXlsx): Promise<Leitura>` (CSV via `papaparse`; XLSX pelo `LeitorXlsx` injetado). |
 | `test/apoio/leitor-node.ts`, `src/app/leitor-navegador.ts` | Implementações de `LeitorXlsx` com `read-excel-file/node` (testes) e `read-excel-file` (navegador). |
-| `test/apoio/d1-falso.ts`, `test/apoio/r2-falso.ts` | D1 em memória sobre `node:sqlite` (DatabaseSync) e R2 em memória (Map), para testar o Worker sem dependências novas. |
 | `src/nucleo/diferenca.ts` | `compararRetrato(anterior: Retrato \| null, leitura: Leitura): Diferenca`. |
 | `src/nucleo/consulta.ts` | `buscar`, `porPatrimonio`, `ausentes`, `divergencias` sobre retratos em memória. |
 | `src/nucleo/exportacao.ts` | `gerarXlsx(cabecalho, linhas): Promise<Blob>` com todas as células como texto (`write-excel-file`). |
 | `src/nucleo/impressao.ts` | `sha256Hex(bytes)`, `impressaoFonte(fonte)`, compactação gzip (CompressionStream). |
-| `src/worker/*.ts` | Worker: rotas da API, autenticação, D1, R2. Entrada `src/worker/index.ts`. |
-| `migrations/0001_inicial.sql` | Esquema D1. |
+| `../render/app/*.py`, `../render/migrations/` | Servidor: rotas da API, autenticação e esquema PostgreSQL. |
 | `src/app/*.ts`, `public/` | Interface (TypeScript puro + DOM, sem framework). Entrada `src/app/main.ts` → `public/app.js`. |
 | `test/*.test.ts` | Vitest (ambiente node). |
 
@@ -103,20 +103,21 @@ O núcleo (`src/nucleo`) é puro: sem DOM, sem fetch, testável no Node 20+ (usa
 - `.xlsx` com todas as células como texto (zeros à esquerda preservados, `=`/`+`/`-`/`@` nunca
   viram fórmula); remover caracteres de controle `[\x00-\x08\x0b\x0c\x0e-\x1f]`; truncar 32767.
 
-## Worker (API)
+## API (servidor `render/app`)
 
 Todas as respostas em JSON (UTF-8), exceto retratos (`application/gzip`). Erros: `{erro: string}`
 com status adequado (400, 401, 404, 409, 413, 429).
 
 ### Autenticação (senha única)
-- Segredos: `SENHA` (senha de acesso) e `SEGREDO_SESSAO` (chave HMAC), via `wrangler secret`.
+- Segredos: `SENHA` (senha de acesso) e `SEGREDO_SESSAO` (chave HMAC), variáveis de ambiente do Render.
 - `POST /api/login {senha}`: comparação em tempo constante (HMAC das duas e `timingSafeEqual`
   ou comparação de digests). Sucesso → cookie `sessao=<expira>.<hmac>`; `HttpOnly; Secure;
-  SameSite=Strict; Path=/; Max-Age=43200`. Limite: 5 falhas por IP (`CF-Connecting-IP`) em 15 min
+  SameSite=Strict; Path=/; Max-Age=43200`. Limite: 5 falhas por IP (`remote_addr`) em 15 min
   na tabela `tentativa_login` → 429.
-- `POST /api/logout` apaga o cookie. Todas as outras rotas `/api/*` exigem sessão válida → 401.
-- Arquivos estáticos (`public/`) são servidos sem sessão; a aplicação chama `/api/estado` e,
-  com 401, mostra a tela de login.
+- `POST /api/logout` apaga o cookie. Consultas (`GET`) são abertas (RN84); requisições que alteram
+  dados exigem sessão válida → 401.
+- Arquivos estáticos (`public/`) são servidos sem sessão; `/api/estado` informa `autenticado` e a
+  interface pede a senha só nas telas de alteração.
 - Requisições que alteram dados (POST/PUT/DELETE) exigem cabeçalho `X-Requested-With: central`
   (proteção CSRF adicional ao SameSite).
 
@@ -126,14 +127,14 @@ com status adequado (400, 401, 404, 409, 413, 429).
 | `GET /api/estado` | `Estado`: fontes com a coleta atual (`ok` mais recente). |
 | `PUT /api/fontes/:id` | Cria/atualiza `Fonte` (validação: id, nome, colunas com `patrimonio`, campos conhecidos, linhaCabecalho inteiro ≥ 1 ou null, ids reservados do Windows). |
 | `DELETE /api/fontes/:id` | Remove a fonte se não tiver coletas; senão 409. |
-| `GET /api/retratos/:fonte/:coleta` | Stream do objeto R2 `retratos/<fonte>/<coleta>.json.gz`, `Cache-Control: private, max-age=31536000, immutable`. |
+| `GET /api/retratos/:fonte/:coleta` | Retrato gzip guardado no PostgreSQL, `Cache-Control: private, max-age=31536000, immutable`. |
 | `POST /api/coletas` | `{fonte, base, arquivoNome, impressao, linhas, incluidos, removidos, alterados, avisos}` → cria coleta `pendente`, retorna `{id}`. Se `base` ≠ coleta atual da fonte → 409 (outra publicação aconteceu; recalcular). |
-| `PUT /api/coletas/:id/retrato` | Corpo gzip (≤ 50 MB) → R2. Só para coleta `pendente`. |
-| `POST /api/coletas/:id/alteracoes` | `{alteracoes: Alteracao[]}` até 500 por chamada; inserção em lote com `DB.batch` e INSERT de múltiplas linhas (≤ 100 linhas por instrução). Só para `pendente`. |
-| `POST /api/coletas/:id/concluir` | Confere que o retrato existe no R2 e que `base` ainda é a atual (senão 409); marca `ok` e `concluidaEm`. Atômico (um `DB.batch`). |
-| `POST /api/coletas/:id/descartar` | Marca `descartada` e apaga o retrato do R2. |
+| `PUT /api/coletas/:id/retrato` | Corpo gzip (≤ 50 MB), guardado em `BYTEA`. Só para coleta `pendente`. |
+| `POST /api/coletas/:id/alteracoes` | `{alteracoes: Alteracao[]}` até 500 por chamada; inserção em lote. Só para `pendente`. |
+| `POST /api/coletas/:id/concluir` | Confere que o retrato existe e que `base` ainda é a atual (senão 409); marca `ok` e `concluidaEm` numa transação; poda retratos antigos (mantém 3). |
+| `POST /api/coletas/:id/descartar` | Marca `descartada` e apaga o retrato. |
 | `DELETE /api/coletas/:id` | Apaga uma coleta enviada por engano: alterações, retrato e o registro. Se `ok`, só a mais recente da fonte (senão 409) e só se o retrato da anterior existir; a anterior volta a ser a atual. Pendentes com `base` igual a ela são descartadas. |
-| `POST /api/coletas` com `substitui` | Só na versão Render. `substitui` = coleta `ok` mais recente da fonte e `base` = a coleta `ok` anterior a ela (ou `null`); senão 409. Ao concluir, a substituída é apagada na mesma transação, como no `DELETE`. |
+| `POST /api/coletas` com `substitui` | `substitui` = coleta `ok` mais recente da fonte e `base` = a coleta `ok` anterior a ela (ou `null`); senão 409. Ao concluir, a substituída é apagada na mesma transação, como no `DELETE`. |
 | `GET /api/coletas?fonte=&limite=` | Histórico (mais recentes primeiro, limite ≤ 200). |
 | `GET /api/alteracoes?fonte=&tipo=&coleta=&busca=&pagina=` | Alterações **apenas de coletas `ok`**, com a data da coleta; paginação 50, limitada ao intervalo válido; total. |
 | `GET /api/alteracoes/exportar?fonte=&tipo=&coleta=&busca=` | Exportação de alterações de coletas `ok` em uma única consulta com `LIMIT 20000` (cabeçalho `X-Truncado: 1` se atingido). |
@@ -141,11 +142,8 @@ com status adequado (400, 401, 404, 409, 413, 429).
 Coletas `pendente` com mais de 24 h podem ser descartadas na próxima `POST /api/coletas` da mesma
 fonte (limpeza oportunista). Alterações de coletas não `ok` nunca aparecem nas consultas.
 
-### Esquema D1 (`migrations/0001_inicial.sql` e `0002_indice_alteracao.sql`)
-- `fonte(id TEXT PK, nome, abas TEXT json, linha_cabecalho INTEGER NULL, colunas TEXT json, criada_em, atualizada_em)`
-- `coleta(id INTEGER PK, fonte REFERENCES fonte, criada_em, concluida_em, situacao, base, arquivo_nome, impressao, linhas, incluidos, removidos, alterados, avisos)`; índice `(fonte, situacao, id)`.
-- `alteracao(id INTEGER PK, coleta REFERENCES coleta, fonte, chave, busca, tipo, campo, antes, depois)`; índices `(coleta)`, `(busca)`, `(coleta, id)`.
-- `tentativa_login(ip TEXT, em INTEGER)`; índice `(ip, em)`.
+### Esquema
+Migrações PostgreSQL em `../render/migrations/` (aplicadas por `python -m app.migrar` na subida do serviço).
 
 ## Interface
 

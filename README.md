@@ -2,15 +2,16 @@
 
 Ferramenta local para coleta periódica de planilhas Excel e CSV de patrimônio, centralização em banco SQLite, registro de alterações entre coletas e consulta e comparação via interface web local.
 
-## Versão hospedada (Cloudflare)
+## Versão hospedada (Render + Neon)
 
-Para uso sem instalar nada no computador do trabalho, a pasta [`cloudflare/`](cloudflare/) contém uma versão web hospedada no plano gratuito da Cloudflare: https://central-patrimonio.central-patrimonio.workers.dev
+Para uso sem instalar nada no computador do trabalho: https://central-planilhas-cgph.onrender.com
 
-- **Como usar**: baixar a planilha do SharePoint, abrir o site, entrar com a senha de acesso e enviar o arquivo em "Enviar planilha". A planilha é lida no próprio navegador; a prévia mostra itens, incluídos, retirados e alterados antes de publicar.
-- **Arquitetura**: um Worker (TypeScript) serve a página e a API; o D1 guarda configuração, coletas e histórico de alterações; o R2 guarda um retrato compactado de cada coleta. Busca e comparação rodam no navegador. Detalhes em [`cloudflare/ESPECIFICACAO.md`](cloudflare/ESPECIFICACAO.md).
-- **Segredos** (definidos com `npx wrangler secret put`, nunca no repositório): `SENHA` (senha de acesso ao site) e `SEGREDO_SESSAO` (assinatura dos cookies de sessão).
-- **Desenvolvimento** (em `cloudflare/`): `npm ci`, `npm test`, `npm run typecheck`, `npm run dev` (com um `.dev.vars` local contendo `SENHA` e `SEGREDO_SESSAO`), `npm run deploy`. Novas migrações do banco: `npx wrangler d1 migrations apply central-patrimonio --remote`.
-- **Limitações**: `.xls` (Excel antigo) não é suportado; publicações com mais de 30 mil alterações pedem confirmação por consumirem boa parte do limite diário de gravações do plano gratuito.
+- **Como usar**: a consulta (busca, comparação, alterações, cadastro) é aberta. Para enviar uma planilha baixada do SharePoint, entrar com a senha e usar "Enviar planilha". A planilha é lida no próprio navegador; a prévia mostra o que mudou (incluídos, retirados e alterados, coluna a coluna) antes de publicar.
+- **Arquitetura**: a interface TypeScript fica em [`cloudflare/src/app`](cloudflare/src/app) e o núcleo (leitura, normalização, diferença, consulta) em [`cloudflare/src/nucleo`](cloudflare/src/nucleo); o servidor Flask em [`render/`](render/) serve a página e a API, com PostgreSQL no Neon. Contratos em [`cloudflare/ESPECIFICACAO.md`](cloudflare/ESPECIFICACAO.md); instalação em [`render/README.md`](render/README.md).
+- **Desenvolvimento da interface** (em `cloudflare/`): `npm ci`, `npm test`, `npm run typecheck`, `npm run build`.
+- **Limitações**: `.xls` (Excel antigo) não é suportado; publicações com mais de 30 mil alterações pedem confirmação.
+
+A pasta `cloudflare/` guarda apenas a interface e o núcleo: o antigo Worker Cloudflare (D1 + R2) foi removido em 2026-12-18 e permanece no histórico do Git.
 
 A versão Python abaixo continua disponível para uso local.
 

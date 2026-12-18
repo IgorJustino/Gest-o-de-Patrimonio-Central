@@ -31,7 +31,7 @@ export function tabelaOcorrencias(
       el("td", { texto: ROTULOS_OCORRENCIAS[tipo] }),
       el("td", {}, el("span", { classe: "etiqueta-fonte", texto: nomesFontes.get(fonte) ?? fonte })),
       el("td", { classe: "mono" }, numero && opcoes.vincularNumeros
-        ? el("a", { texto: numero, attrs: { href: linkBem(numero) } })
+        ? el("a", { classe: "mono", texto: numero, attrs: { href: linkBem(numero) } })
         : numero ?? "—"),
       el("td", { classe: "num mono", texto: formatarNumero(linha) }),
       el("td", { classe: "cel-desc", texto: descricao }),

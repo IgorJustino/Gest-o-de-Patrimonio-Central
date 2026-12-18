@@ -92,7 +92,7 @@ export async function renderizarPatrimonio(
     const tbody = el("tbody");
     const trNum = el("tr", {}, el("th", { attrs: { scope: "row" }, texto: "Número na planilha" }));
     for (const { item } of itens) {
-      trNum.appendChild(el("td", { classe: "mono", texto: item.patrimonio }));
+      trNum.appendChild(el("td", { classe: "mono num-patrimonio", texto: item.patrimonio }));
     }
     tbody.appendChild(trNum);
 

@@ -3,6 +3,7 @@
    ========================================================================== */
 
 :root {
+  --linha-alternada: #faf5ea; /* bege claro: linhas pares das tabelas */
   --fonte-sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", sans-serif;
   --fonte-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
 
@@ -62,6 +63,7 @@
 }
 
 :root[data-tema="escuro"] {
+  --linha-alternada: rgba(250, 230, 190, 0.045);
   --chrome: #141417;
   --chrome-borda: #24242b;
   --chrome-hover: #222229;
@@ -2154,4 +2156,31 @@ body.somente-consulta #navegacao a[data-rota="planilhas"]::after {
   margin: 12px 0 0;
   text-align: center;
   font-size: 0.85rem;
+}
+
+/* Usabilidade: linhas alternadas em bege e número de patrimônio em destaque.
+   :where() mantém a especificidade baixa: hover e realces de divergência continuam valendo. */
+:where(tbody tr:nth-child(even)) > td {
+  background: var(--linha-alternada);
+}
+table a.mono,
+td.num-patrimonio {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--destaque);
+}
+:root[data-tema="escuro"] table a.mono,
+:root[data-tema="escuro"] td.num-patrimonio {
+  color: #9cc0f0;
+}
+/* Comparação: a coluna do número (th) acompanha a faixa bege da linha. */
+.cmp-tabela tbody th[scope="row"] {
+  background: var(--superficie);
+}
+.cmp-tabela tbody tr:nth-child(even) > th[scope="row"] {
+  background: var(--linha-alternada);
+}
+.cmp-tabela tbody tr:hover > th[scope="row"] {
+  background: var(--superficie-hover);
 }

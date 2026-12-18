@@ -2184,3 +2184,52 @@ td.num-patrimonio {
 .cmp-tabela tbody tr:hover > th[scope="row"] {
   background: var(--superficie-hover);
 }
+
+/* Prévia do envio: o que mudou em relação à coleta anterior */
+.painel-mudancas {
+  margin: 16px 0;
+}
+.barra-mudancas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin: 8px 0 10px;
+}
+.barra-mudancas input[type="search"] {
+  flex: 1 1 260px;
+}
+.mudancas-colunas {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mudanca-coluna {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+}
+.mudanca-campo {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--suave);
+  min-width: 110px;
+}
+.mudanca-coluna del {
+  background: var(--erro-fundo);
+  color: var(--erro);
+  border-radius: 4px;
+  padding: 0 4px;
+}
+.mudanca-coluna ins {
+  background: var(--cmp-diferente-realce);
+  color: var(--cmp-diferente-texto);
+  text-decoration: none;
+  border-radius: 4px;
+  padding: 0 4px;
+  font-weight: 600;
+}
+.mudanca-seta {
+  color: var(--suave);
+}

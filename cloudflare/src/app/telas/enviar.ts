@@ -23,9 +23,10 @@ import {
 } from "../dom.js";
 import { descompactar } from "../../nucleo/impressao.js";
 import { publicarColeta } from "../publicacao.js";
+import { painelMudancas } from "./previa-mudancas.js";
+import { linkAlteracoes } from "../rotas.js";
 import { extrairMensagemErro, type ContextoApp } from "./comum.js";
 
-const MAX_AMOSTRA = 20;
 export const MENSAGEM_ERRO_CARREGAR_ATUAL =
   "Não foi possível carregar a coleta atual desta planilha; tente novamente.";
 
@@ -265,6 +266,7 @@ export function renderizarEnviar(
         impressao,
         leitura,
         diferenca,
+        anterior,
       });
     } catch (erro) {
       limparElemento(areaStatus);
@@ -280,8 +282,9 @@ export function renderizarEnviar(
     impressao: string;
     leitura: Leitura;
     diferenca: Diferenca;
+    anterior: Retrato | null;
   }): void {
-    const { fonte, arquivo, bytes, sha256, impressao, leitura, diferenca } = dados;
+    const { fonte, arquivo, bytes, sha256, impressao, leitura, diferenca, anterior } = dados;
 
     areaPrevia.appendChild(el("h2", { texto: "Prévia da coleta" }));
     areaPrevia.appendChild(
@@ -338,6 +341,8 @@ export function renderizarEnviar(
     );
 
     for (const aviso of diferenca.avisos) {
+      // O bloqueio abaixo já repete este aviso com o pedido de confirmação.
+      if (diferenca.bloqueio?.startsWith(aviso.replace(/\.$/, ""))) continue;
       areaPrevia.appendChild(caixaAviso(aviso));
     }
 
@@ -355,66 +360,7 @@ export function renderizarEnviar(
       areaPrevia.appendChild(caixa);
     }
 
-    const incluidos = diferenca.alteracoes.filter((a) => a.tipo === "incluido").slice(0, MAX_AMOSTRA);
-    const removidos = diferenca.alteracoes.filter((a) => a.tipo === "removido").slice(0, MAX_AMOSTRA);
-    const alterados = diferenca.alteracoes.filter((a) => a.tipo === "alterado").slice(0, MAX_AMOSTRA);
-
-    if (incluidos.length > 0) {
-      const det = el("details", {}, el("summary", { texto: `Amostra de incluídos (${incluidos.length})` }));
-      const ul = el("ul", { classe: "lista-simples" });
-      for (const a of incluidos) ul.appendChild(el("li", { texto: a.chave }));
-      det.appendChild(ul);
-      areaPrevia.appendChild(det);
-    }
-
-    if (removidos.length > 0) {
-      const det = el("details", {}, el("summary", { texto: `Amostra de retirados (${removidos.length})` }));
-      const ul = el("ul", { classe: "lista-simples" });
-      for (const a of removidos) ul.appendChild(el("li", { texto: a.chave }));
-      det.appendChild(ul);
-      areaPrevia.appendChild(det);
-    }
-
-    if (alterados.length > 0) {
-      const det = el("details", {}, el("summary", { texto: `Amostra de alterados (${alterados.length})` }));
-      const tbAlt = el("tbody");
-      for (const a of alterados) {
-        const cel = el("td");
-        cel.appendChild(el("del", { texto: a.antes ?? "" }));
-        cel.appendChild(document.createTextNode(" → "));
-        cel.appendChild(el("ins", { texto: a.depois ?? "" }));
-        tbAlt.appendChild(
-          el(
-            "tr",
-            {},
-            el("td", { classe: "mono", texto: a.chave }),
-            el("td", { texto: a.campo ?? "" }),
-            cel,
-          ),
-        );
-      }
-      det.appendChild(
-        envolverTabela(
-          el(
-            "table",
-            {},
-            el(
-              "thead",
-              {},
-              el(
-                "tr",
-                {},
-                el("th", { texto: "Patrimônio" }),
-                el("th", { texto: "Coluna" }),
-                el("th", { texto: "Antes → depois" }),
-              ),
-            ),
-            tbAlt,
-          ),
-        ),
-      );
-      areaPrevia.appendChild(det);
-    }
+    areaPrevia.appendChild(painelMudancas({ diferenca, leitura, anterior, nomeArquivo: arquivo.name }));
 
     const btnPublicar = el("button", {
       texto: substituida ? "Substituir coleta" : "Publicar coleta",
@@ -444,7 +390,7 @@ export function renderizarEnviar(
       areaStatus.appendChild(progresso);
 
       try {
-        await publicarColeta(
+        const publicada = await publicarColeta(
           {
             fonte: fonte.id,
             base: substituida ? substituida.base : fonte.atual?.id ?? null,
@@ -463,7 +409,8 @@ export function renderizarEnviar(
           },
         );
         await ctx.recarregarEstado();
-        ctx.irPara("#/coletas");
+        // Depois de publicar, mostra as alterações gravadas desta coleta (ou o histórico, se for a primeira).
+        ctx.irPara(diferenca.inicial ? "#/coletas" : linkAlteracoes({ coleta: publicada.id }));
       } catch (erro) {
         definirEtapa(2);
         limparElemento(areaStatus);

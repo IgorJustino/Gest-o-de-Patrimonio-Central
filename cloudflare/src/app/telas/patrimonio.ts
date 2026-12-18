@@ -1,5 +1,5 @@
 import { porPatrimonio } from "../../nucleo/consulta.js";
-import { chaveBusca } from "../../nucleo/normalizacao.js";
+import { chaveBusca, semAcento } from "../../nucleo/normalizacao.js";
 import { CAMPOS, type CampoComparavel } from "../../tipos.js";
 import { listarAlteracoes } from "../api.js";
 import {
@@ -21,6 +21,7 @@ const CAMPOS_COMPARAVEIS: readonly CampoComparavel[] = [
   "unidade",
   "situacao",
 ];
+const CAMPOS_CONFERIDOS: readonly CampoComparavel[] = ["localizacao", "unidade", "situacao"];
 
 export async function renderizarPatrimonio(
   container: HTMLElement,
@@ -62,6 +63,24 @@ export async function renderizarPatrimonio(
       container.appendChild(caixaAviso(`Não consta de: ${ausentesEm.join(", ")}.`));
     }
 
+    // Mesma regra e mesmos campos padrão da comparação: ignora acentos, caixa e pontuação;
+    // a descrição varia de formato entre planilhas e fica fora, como lá.
+    const divergentes = CAMPOS_CONFERIDOS.filter(
+      (campo) => new Set(itens.map(({ item }) => semAcento(item.campos[campo] ?? ""))).size > 1,
+    );
+    if (itens.length > 1) {
+      const nomes = divergentes.map((c) => CAMPOS[c].toLowerCase());
+      container.appendChild(
+        divergentes.length > 0
+          ? el("div", { classe: "pat-resumo pat-resumo-dif" },
+              el("strong", { texto: `${divergentes.length} ${divergentes.length === 1 ? "campo diverge" : "campos divergem"}: ` }),
+              document.createTextNode(`${juntarNomes(nomes)}. Destacados na tabela abaixo.`))
+          : el("div", { classe: "pat-resumo pat-resumo-ok" },
+              el("strong", { texto: "Sem divergências: " }),
+              document.createTextNode("localização, unidade e situação coincidem nas planilhas.")),
+      );
+    }
+
     const trCab = el("tr", {}, el("th", { texto: "Campo" }));
     for (const { fonte, item } of itens) {
       const nome = ctx.nomesFontes.get(fonte) ?? fonte;
@@ -78,23 +97,27 @@ export async function renderizarPatrimonio(
     tbody.appendChild(trNum);
 
     for (const campo of CAMPOS_COMPARAVEIS) {
-      const tr = el("tr", {}, el("th", { attrs: { scope: "row" }, texto: CAMPOS[campo] }));
+      const diverge = divergentes.includes(campo);
+      const th = el("th", { attrs: { scope: "row" }, texto: CAMPOS[campo] });
+      if (itens.length > 1 && CAMPOS_CONFERIDOS.includes(campo)) {
+        th.appendChild(el("span", {
+          classe: diverge ? "pat-selo pat-selo-dif" : "pat-selo pat-selo-igual",
+          texto: diverge ? "Diverge" : "Igual",
+        }));
+      }
+      const tr = el("tr", diverge ? { classe: "pat-divergente" } : {}, th);
       for (const { item } of itens) {
         const val = item.campos[campo] ?? "";
         if (campo === "situacao" && val) {
           tr.appendChild(el("td", {}, etiquetaSituacao(val)));
+        } else if (val) {
+          tr.appendChild(el("td", { texto: val }));
         } else {
-          tr.appendChild(el("td", { texto: val || "—" }));
+          tr.appendChild(el("td", { classe: "suave", texto: diverge ? "— vazio nesta planilha" : "—" }));
         }
       }
       tbody.appendChild(tr);
     }
-
-    const trLinha = el("tr", {}, el("th", { attrs: { scope: "row" }, texto: "Linha na planilha" }));
-    for (const { item } of itens) {
-      trLinha.appendChild(el("td", { classe: "mono", texto: String(item.linha) }));
-    }
-    tbody.appendChild(trLinha);
 
     container.appendChild(envolverTabela(el("table", {}, el("thead", {}, trCab), tbody)));
 
@@ -198,4 +221,9 @@ export async function renderizarPatrimonio(
   }
 
   await carregarHistorico();
+}
+
+function juntarNomes(nomes: readonly string[]): string {
+  if (nomes.length <= 1) return nomes.join("");
+  return `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`;
 }

@@ -2077,3 +2077,45 @@ table.f td.cmp-cel-acao {
     grid-column: 1 / -1;
   }
 }
+
+/* Página do patrimônio: divergência entre planilhas */
+.pat-resumo {
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--borda);
+  border-left-width: 4px;
+}
+.pat-resumo-dif {
+  background: var(--cmp-diferente-realce);
+  border-color: var(--cmp-diferente);
+  color: var(--cmp-diferente-texto);
+}
+.pat-resumo-ok {
+  border-left-color: var(--cmp-igual);
+}
+tr.pat-divergente > th,
+tr.pat-divergente > td {
+  background: var(--cmp-diferente-realce);
+}
+tr.pat-divergente > th {
+  box-shadow: inset 4px 0 0 var(--cmp-diferente);
+}
+.pat-selo {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+.pat-selo-dif {
+  background: var(--cmp-diferente);
+  color: #fff;
+}
+.pat-selo-igual {
+  border: 1px solid var(--cmp-igual);
+  color: var(--suave);
+  font-weight: 500;
+}

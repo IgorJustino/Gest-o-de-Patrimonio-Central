@@ -21,6 +21,7 @@ import {
   avisoLocal,
   caixaFavorito,
   dataCurta,
+  diasDesde,
   dataHora,
   gravar,
   lerSalvo,
@@ -414,13 +415,20 @@ export function renderizarFotos(container: HTMLElement, _ctx: ContextoApp, filtr
             return el(
               "tr",
               {},
-              el("td", {}, el("div", { classe: "fotos-posto-nome", texto: p.posto }), sub.length ? el("div", { classe: "fotos-sub", texto: sub.join(" · ") }) : null),
+              el(
+                "td",
+                {},
+                p.link
+                  ? el("a", { classe: "fotos-posto-nome", texto: p.posto, attrs: { href: p.link, target: "_blank", rel: "noopener", title: "Abrir a pasta de fotos do posto no SharePoint" } })
+                  : el("div", { classe: "fotos-posto-nome", texto: p.posto }),
+                sub.length ? el("div", { classe: "fotos-sub", texto: sub.join(" · ") }) : null),
               el("td", {}, el("span", { classe: `etiqueta-situacao ${CLASSE[p.situacao]}`, texto: ROTULO_SITUACAO_FOTOS[p.situacao], attrs: { title: DICA[p.situacao] } })),
               el("td", { classe: `num${p.fotosPeriodo ? "" : " suave"}`, texto: formatarNumero(p.fotosPeriodo) }),
               el(
                 "td",
                 { classe: "cel-data" },
                 dataCurta(p.ultima),
+                p.ultima ? el("div", { classe: "fotos-sub", texto: diasDesde(p.ultima) }) : null,
                 p.primeira && p.primeira.slice(0, 10) !== p.ultima.slice(0, 10) ? el("div", { classe: "fotos-sub", texto: `1º envio: ${dataCurta(p.primeira)}` }) : null,
               ),
               el(

@@ -13,6 +13,7 @@ import {
   type ResumoConsolidacao,
 } from "../nucleo/consolidacao.js";
 import { gerarXlsxAbas } from "../nucleo/exportacao.js";
+import { montarListaAcervo, type ListaAcervo } from "../nucleo/lista-acervo.js";
 import { lerCsvBruto } from "../nucleo/leitura.js";
 import { enxugarXlsx } from "./coleta-sharepoint.js";
 import { leitorNavegador } from "./leitor-navegador.js";
@@ -28,7 +29,7 @@ export type PedidoConsolidar =
 
 export type MensagemConsolidar =
   | { tipo: "progresso"; texto: string; feitos?: number; total?: number; atual?: string }
-  | { tipo: "fim"; resumo: ResumoConsolidacao; ignorados: string[] }
+  | { tipo: "fim"; resumo: ResumoConsolidacao; ignorados: string[]; lista: ListaAcervo }
   | { tipo: "xlsx"; blob: Blob }
   | { tipo: "erro"; mensagem: string };
 
@@ -116,7 +117,7 @@ self.addEventListener("message", async (evento: MessageEvent<PedidoConsolidar>) 
       const { arquivos, ignorados } = await lerTudo(pedido.entradas, pedido.opcoes);
       enviar({ tipo: "progresso", texto: "Consolidando…" });
       ultimo = consolidar(arquivos, pedido.opcoes);
-      enviar({ tipo: "fim", resumo: resumirConsolidacao(ultimo), ignorados });
+      enviar({ tipo: "fim", resumo: resumirConsolidacao(ultimo), ignorados, lista: montarListaAcervo(ultimo) });
     } else {
       if (!ultimo) throw new Error("Nada consolidado ainda.");
       enviar({ tipo: "progresso", texto: "Gerando o Excel… (pode levar alguns minutos com muitas linhas)" });

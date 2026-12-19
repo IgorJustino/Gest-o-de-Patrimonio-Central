@@ -7,15 +7,18 @@ import {
 import { CONFIG_COLETA_PADRAO, enderecoFavorito } from "../coleta-sharepoint.js";
 import type { EntradaConsolidar, MensagemConsolidar, PedidoConsolidar } from "../consolidar-worker.js";
 import { cabecalhoPagina, caixaAviso, caixaErro, el, formatarNumero, limparElemento } from "../dom.js";
+import { gravarLocal } from "../armazem-local.js";
 import type { ContextoApp } from "./comum.js";
 import {
   CHAVE_CONSOLIDAR,
+  CHAVE_LISTA,
   abasPostos,
   avisoLocal,
   caixaFavorito,
   favoritoInstalado,
   gravar,
   type ConsolidacaoSalva,
+  type ListaSalva,
 } from "./postos-comum.js";
 
 function baixar(nome: string, blob: Blob): void {
@@ -266,7 +269,9 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
         resumo: m.resumo,
       };
       gravar(CHAVE_CONSOLIDAR, salvo);
-      mostrarResultado(m.resumo, m.ignorados, opcoes, (performance.now() - inicio) / 1000);
+      const lista: ListaSalva = { geradoEm: salvo.geradoEm, arquivo: salvo.arquivo, soAtivos: salvo.soAtivos, soAcervo: salvo.soAcervo, lista: m.lista };
+      const guardada = await gravarLocal(CHAVE_LISTA, lista);
+      mostrarResultado(m.resumo, m.ignorados, opcoes, (performance.now() - inicio) / 1000, guardada);
     } catch (erro) {
       limparElemento(painelResultado);
       painelResultado.hidden = false;
@@ -278,14 +283,20 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
     }
   }
 
-  function mostrarResultado(r: ResumoConsolidacao, ignorados: string[], opcoes: OpcoesConsolidacao, segundos: number): void {
+  function mostrarResultado(
+    r: ResumoConsolidacao,
+    ignorados: string[],
+    opcoes: OpcoesConsolidacao,
+    segundos: number,
+    listaGuardada: boolean,
+  ): void {
     limparElemento(painelResultado);
     painelResultado.hidden = false;
     if (r.arquivos === 0) {
       painelResultado.appendChild(caixaAviso("Nenhuma planilha (.xlsx, .xlsm, .xls ou .csv) encontrada nos arquivos escolhidos."));
       return;
     }
-    const btnExcel = el("button", { texto: "Baixar tabela geral (Excel)", attrs: { type: "button" } });
+    const btnExcel = el("button", { classe: "secundario", texto: "Baixar tabela geral (Excel)", attrs: { type: "button" } });
     btnExcel.addEventListener("click", async () => {
       if (ocupado) return;
       ocupado = true;
@@ -345,7 +356,13 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
         r.falhas.length === 0
           ? el("span", { classe: "cons-selo-ok", texto: "✓ Conferência dos totais OK: todas as linhas conferem" })
           : caixaErro(`Atenção: a conferência dos totais encontrou falhas (${r.falhas.join("; ")}). Veja a aba Resumo do Excel.`),
-        el("div", { classe: "acoes" }, btnExcel, nova),
+        el(
+          "div",
+          { classe: "acoes" },
+          listaGuardada ? el("a", { classe: "botao", texto: "Ver a lista no site", attrs: { href: "#/postos/acervo" } }) : "",
+          btnExcel,
+          nova,
+        ),
       ),
       el(
         "div",

@@ -121,5 +121,7 @@ describe("rotas por hash", () => {
     expect(analisarHash("#/postos/consolidar")).toEqual({ tela: "postos-consolidar" });
     expect(analisarHash("#/fotos")).toEqual({ tela: "postos-fotos" });
     expect(analisarHash("#/consolidar")).toEqual({ tela: "postos-consolidar" });
+    expect(analisarHash("#/postos/acervo")).toEqual({ tela: "postos-acervo" });
+    expect(analisarHash("#/postos/acervo?posto=Roma%20(E)&q=tela")).toEqual({ tela: "postos-acervo", posto: "Roma (E)", q: "tela" });
   });
 });

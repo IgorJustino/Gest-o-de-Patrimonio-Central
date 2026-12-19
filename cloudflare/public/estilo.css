@@ -2875,3 +2875,27 @@ th[aria-sort="descending"] .th-ordenar {
 .fav-aviso-clique[hidden] {
   display: none;
 }
+
+/* Lista do acervo */
+.fotos-ponto-cinza { background: var(--borda); }
+.link-botao {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--destaque);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.link-botao:hover { text-decoration: underline; background: none; }
+.acervo-links { display: flex; flex-direction: column; gap: 2px; font-size: 0.85em; max-width: 280px; }
+.acervo-links a, .acervo-links span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acervo-itens td { vertical-align: top; }
+.acervo-itens td a { color: var(--destaque); font-weight: 600; }
+.acervo-campos { margin-top: 4px; font-size: 0.85em; }
+.acervo-campos summary { cursor: pointer; color: var(--destaque); }
+.acervo-campos dl { display: grid; grid-template-columns: max-content minmax(160px, 360px); gap: 2px 10px; margin: 6px 0 0; }
+.acervo-campos dt { color: var(--texto-suave, #667); }
+.acervo-campos dd { margin: 0; overflow-wrap: anywhere; }
+.fotos-toolbar select { min-width: 220px; }

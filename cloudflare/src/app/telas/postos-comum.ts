@@ -2,12 +2,15 @@
 // favoritos do SharePoint e o que fica guardado no navegador (só resumos, nunca planilhas).
 import type { ResumoConsolidacao } from "../../nucleo/consolidacao.js";
 import type { ResultadoFotos } from "../../nucleo/fotos-ahar.js";
+import type { ListaAcervo } from "../../nucleo/lista-acervo.js";
 import { el } from "../dom.js";
 
-export type AbaPostos = "visao" | "fotos" | "consolidar";
+export type AbaPostos = "visao" | "acervo" | "fotos" | "consolidar";
 
 export const CHAVE_FOTOS = "central-postos-fotos-ultimo-v1";
 export const CHAVE_CONSOLIDAR = "central-postos-consolidar-ultimo-v1";
+/** Chave no IndexedDB (armazem-local) da lista do acervo da última consolidação. */
+export const CHAVE_LISTA = "lista-acervo-v1";
 
 export interface FotosSalvas {
   arquivo: string;
@@ -22,6 +25,14 @@ export interface ConsolidacaoSalva {
   soAtivos: boolean;
   soAcervo: boolean;
   resumo: ResumoConsolidacao;
+}
+
+export interface ListaSalva {
+  geradoEm: string;
+  arquivo: string;
+  soAtivos: boolean;
+  soAcervo: boolean;
+  lista: ListaAcervo;
 }
 
 export function lerSalvo<T>(chave: string): T | null {
@@ -59,6 +70,7 @@ export function abasPostos(ativa: AbaPostos): HTMLElement {
     "nav",
     { classe: "postos-abas", attrs: { "aria-label": "Seções de Postos no exterior" } },
     aba("visao", "#/postos", "Visão geral"),
+    aba("acervo", "#/postos/acervo", "Lista do acervo"),
     aba("fotos", "#/postos/fotos", "Fotos AHAR", pendentes ? `${pendentes} pendentes` : undefined),
     aba("consolidar", "#/postos/consolidar", "Consolidar inventários"),
   );
@@ -75,11 +87,15 @@ export function avisoLocal(): HTMLElement {
   );
 }
 
-/** Versão do favorito derivada do próprio código: muda sozinha quando o favorito muda. */
-function versaoDe(texto: string): string {
-  let h = 5381;
-  for (let i = 0; i < texto.length; i++) h = ((h << 5) + h + texto.charCodeAt(i)) >>> 0;
-  return h.toString(36);
+/**
+ * Versão de cada favorito. Aumente quando o código do favorito mudar de comportamento: as
+ * instruções voltam a aparecer para quem marcou "já instalei". (O texto do favorito sai do build
+ * e muda a cada publicação, por isso não serve de versão.)
+ */
+const VERSAO_FAVORITO: Record<string, string> = { consolidar: "2", fotos: "2" };
+
+function versaoDe(id: string): string {
+  return VERSAO_FAVORITO[id] ?? "1";
 }
 
 export interface OpcoesFavorito {
@@ -99,13 +115,13 @@ export interface OpcoesFavorito {
 
 export function favoritoInstalado(id: string, href: string): boolean {
   const salvo = lerSalvo<{ instalado: boolean; versao: string }>(`central-postos-fav-${id}-v1`);
-  return Boolean(salvo?.instalado && salvo.versao === versaoDe(href));
+  return Boolean(salvo?.instalado && salvo.versao === versaoDe(id) && href);
 }
 
 /** Componente único de instalação de um favorito do SharePoint, com o estado "já instalei". */
 export function caixaFavorito(o: OpcoesFavorito): HTMLElement {
   const chave = `central-postos-fav-${o.id}-v1`;
-  const versao = versaoDe(o.href);
+  const versao = versaoDe(o.id);
   const raiz = el("div");
 
   const salvar = (instalado: boolean) => {
@@ -232,4 +248,17 @@ export function dataHora(iso: string): string {
 
 export function dataCurta(iso: string): string {
   return iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "—";
+}
+
+/** "hoje", "há 3 dias", "há 5 meses": quanto tempo desde a data (ISO). */
+export function diasDesde(iso: string, agora = new Date()): string {
+  const d = new Date(iso);
+  if (!iso || Number.isNaN(d.getTime())) return "";
+  const dias = Math.floor((agora.getTime() - d.getTime()) / 86_400_000);
+  if (dias <= 0) return "hoje";
+  if (dias === 1) return "há 1 dia";
+  if (dias < 60) return `há ${dias} dias`;
+  const meses = Math.floor(dias / 30.4);
+  if (meses < 24) return `há ${meses} meses`;
+  return `há ${Math.floor(dias / 365)} anos`;
 }

@@ -13,6 +13,7 @@ export type NomeTela =
   | "planilhas"
   | "postos"
   | "postos-fotos"
+  | "postos-acervo"
   | "postos-consolidar";
 
 export type Rota =
@@ -39,6 +40,7 @@ export type Rota =
   | { tela: "planilhas" }
   | { tela: "postos" }
   | { tela: "postos-fotos"; filtro?: string }
+  | { tela: "postos-acervo"; posto?: string; q?: string }
   | { tela: "postos-consolidar" };
 
 function inteiroPositivo(valor: string | null): number | undefined {
@@ -103,6 +105,15 @@ export function analisarHash(hashBruto: string): Rota {
   if (caminho === "/postos/fotos" || caminho === "/fotos") {
     const filtro = new URLSearchParams(queryBruta).get("filtro")?.trim();
     return filtro ? { tela: "postos-fotos", filtro } : { tela: "postos-fotos" };
+  }
+  if (caminho === "/postos/acervo") {
+    const params = new URLSearchParams(queryBruta);
+    const rota: { tela: "postos-acervo"; posto?: string; q?: string } = { tela: "postos-acervo" };
+    const posto = params.get("posto")?.trim();
+    const q = params.get("q")?.trim();
+    if (posto) rota.posto = posto;
+    if (q) rota.q = q;
+    return rota;
   }
   if (caminho === "/carga") return { tela: "carga" };
 

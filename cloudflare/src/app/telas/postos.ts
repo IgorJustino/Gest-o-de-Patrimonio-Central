@@ -129,7 +129,12 @@ function cartaoConsolidar(): HTMLElement {
       ["Linhas", formatarNumero(r.tabelas.reduce((s, t) => s + t.linhas, 0))],
       ["Com erro", formatarNumero(r.erros), r.erros ? "postos-num-erro" : undefined],
     ]),
-    el("div", { classe: "postos-cartao-acoes" }, el("a", { classe: "botao", texto: "Nova consolidação", attrs: { href: "#/postos/consolidar" } })),
+    el(
+      "div",
+      { classe: "postos-cartao-acoes" },
+      el("a", { classe: "botao", texto: "Ver a lista do acervo", attrs: { href: "#/postos/acervo" } }),
+      el("a", { classe: "botao secundario", texto: "Nova consolidação", attrs: { href: "#/postos/consolidar" } }),
+    ),
   );
   return cartao;
 }

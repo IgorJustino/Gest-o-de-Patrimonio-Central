@@ -44,15 +44,21 @@ export interface OpcoesConsolidacao {
   abasPreferidas: string[];
   /** Deixa de fora as linhas com data de baixa ou situação "Baixado", contando quantas. */
   soAtivos: boolean;
+  /** Contas SIAFI a manter (só dígitos); vazio = todas. Aba sem a coluna Conta fica sem linhas. */
+  contas: string[];
   /** Título de coluna a partir do qual tudo à direita é descartado (colunas de cálculo). */
   cortarEmTitulo: string | null;
   /** Rótulos procurados acima do cabeçalho; o valor ao lado vira uma coluna da tabela. */
   camposAcima: string[];
 }
 
+/** Conta SIAFI das obras de arte e peças de exposição: o acervo (AHAR, antigo grupo 44). */
+export const CONTA_ACERVO = "123110406";
+
 export const OPCOES_CONSOLIDACAO_PADRAO: OpcoesConsolidacao = {
   abasPreferidas: ["Inventário", "Registro Imóveis"],
   soAtivos: true,
+  contas: [],
   cortarEmTitulo: "coluna vazia",
   camposAcima: ["Unidade Gestora Responsável"],
 };
@@ -71,6 +77,8 @@ export interface AbaLida {
   linhas: unknown[][];
   /** Linhas de bens baixados já retiradas por `reduzirArquivo`. */
   baixadas?: number;
+  /** Linhas de outras contas já retiradas por `reduzirArquivo` (opção `contas`). */
+  outrasContas?: number;
   /** Número da linha na planilha original de cada linha (quando alguma foi retirada). */
   origem?: number[];
   /** Colunas de cálculo já retiradas por `reduzirArquivo`. */
@@ -125,6 +133,8 @@ export interface AbaConferida {
   totais: number;
   /** Bens baixados, deixados de fora por opção. */
   baixadas: number;
+  /** Bens de outras contas SIAFI, deixados de fora por opção. */
+  outrasContas: number;
   /** Colunas de cálculo descartadas por opção. */
   colunasCortadas: number;
   /** Colunas do modelo da tabela que não existem nesta aba. */
@@ -276,27 +286,35 @@ export function reduzirAba(aba: AbaLida, o: OpcoesConsolidacao): AbaLida {
       linhas = linhas.map((l) => (l.length > corte ? l.slice(0, corte) : l));
     }
   }
-  if (o.soAtivos) {
-    const colunas = chavesCabecalho(linhas[cab] ?? []);
-    const iBaixa = colunas.find((c) => c.chave === "data de baixa")?.indice;
-    const iSituacao = colunas.find((c) => c.chave === "situacao")?.indice;
-    if (iBaixa !== undefined || iSituacao !== undefined) {
-      const mantidas = linhas.slice(0, cab + 1);
-      const numeros = linhas.slice(0, cab + 1).map((_, i) => aba.origem?.[i] ?? i + 1);
-      for (let i = cab + 1; i < linhas.length; i++) {
-        const l = linhas[i] ?? [];
-        const comData = iBaixa !== undefined && textoDe(l[iBaixa]) !== "";
-        const situacaoBaixado = iSituacao !== undefined && /^baixad/.test(semAcento(textoDe(l[iSituacao])));
-        if (comData || situacaoBaixado) baixadas++;
-        else {
-          mantidas.push(l);
-          numeros.push(aba.origem?.[i] ?? i + 1);
-        }
+  let outrasContas = aba.outrasContas ?? 0;
+  const colunas = chavesCabecalho(linhas[cab] ?? []);
+  const iBaixa = o.soAtivos ? colunas.find((c) => c.chave === "data de baixa")?.indice : undefined;
+  const iSituacao = o.soAtivos ? colunas.find((c) => c.chave === "situacao")?.indice : undefined;
+  const contas = new Set(o.contas.map((c) => c.replace(/\D/g, "")).filter((c) => c));
+  const iConta = colunas.find((c) => c.chave === "conta siafi")?.indice ?? colunas.find((c) => /^conta\b/.test(c.chave))?.indice;
+  if (iBaixa !== undefined || iSituacao !== undefined || contas.size > 0) {
+    const mantidas = linhas.slice(0, cab + 1);
+    const numeros = linhas.slice(0, cab + 1).map((_, i) => aba.origem?.[i] ?? i + 1);
+    for (let i = cab + 1; i < linhas.length; i++) {
+      const l = linhas[i] ?? [];
+      const comData = iBaixa !== undefined && textoDe(l[iBaixa]) !== "";
+      const situacaoBaixado = iSituacao !== undefined && /^baixad/.test(semAcento(textoDe(l[iSituacao])));
+      // Linha vazia fica, para ser contada como vazia; as outras precisam ser da conta pedida.
+      const vazia = l.every((c) => textoDe(c) === "");
+      const foraDaConta =
+        contas.size > 0 && !vazia && (iConta === undefined || !contas.has(textoDe(l[iConta]).replace(/\D/g, "")));
+      if (comData || situacaoBaixado) baixadas++;
+      else if (foraDaConta) outrasContas++;
+      else {
+        mantidas.push(l);
+        numeros.push(aba.origem?.[i] ?? i + 1);
       }
-      if (mantidas.length !== linhas.length) return { ...aba, linhas: mantidas, origem: numeros, baixadas, colunasCortadas };
+    }
+    if (mantidas.length !== linhas.length) {
+      return { ...aba, linhas: mantidas, origem: numeros, baixadas, outrasContas, colunasCortadas };
     }
   }
-  return { ...aba, linhas, baixadas, colunasCortadas };
+  return { ...aba, linhas, baixadas, outrasContas, colunasCortadas };
 }
 
 /** Escolhe as abas e reduz cada uma; usada logo depois da leitura, para poupar memória. */
@@ -399,7 +417,8 @@ export function consolidar(
     for (const aba of arq.abas) {
       const cabecalho = acharCabecalho(aba.linhas);
       const baixadas = aba.baixadas ?? 0;
-      const linhasDepois = cabecalho === null ? 0 : aba.linhas.length - cabecalho - 1 + baixadas;
+      const outrasContas = aba.outrasContas ?? 0;
+      const linhasDepois = cabecalho === null ? 0 : aba.linhas.length - cabecalho - 1 + baixadas + outrasContas;
       const conferida: AbaConferida = {
         posto,
         arquivo: arq.caminho,
@@ -412,6 +431,7 @@ export function consolidar(
         cabecalhoRepetido: 0,
         totais: 0,
         baixadas,
+        outrasContas,
         colunasCortadas: aba.colunasCortadas ?? 0,
         ausentes: [],
         motivo: null,
@@ -609,12 +629,14 @@ export function consolidar(
 
   const lidas = abasConferidas.filter((a) => a.linhaCabecalho !== null);
   const somaLidas = lidas.reduce((s, a) => s + a.lidas, 0);
-  const somaPartes = lidas.reduce((s, a) => s + a.incluidas + a.vazias + a.cabecalhoRepetido + a.totais + a.baixadas, 0);
+  const somaPartes = lidas.reduce((s, a) => s + a.incluidas + a.vazias + a.cabecalhoRepetido + a.totais + a.baixadas + a.outrasContas,
+    0,
+  );
   const somaTabelas = tabelas.reduce((s, t) => s + t.linhas.length, 0);
   const somaIncluidas = lidas.reduce((s, a) => s + a.incluidas, 0);
   const verificacoes = [
     {
-      descricao: "Linhas lidas = incluídas + vazias + cabeçalho repetido + totais + baixadas",
+      descricao: "Linhas lidas = incluídas + vazias + cabeçalho repetido + totais + baixadas + outras contas",
       esperado: somaLidas,
       obtido: somaPartes,
     },
@@ -652,6 +674,7 @@ export interface ResumoConsolidacao {
   erros: number;
   postos: number;
   baixadas: number;
+  outrasContas: number;
   abasNaoUsadas: number;
   tabelas: Array<{ nome: string; linhas: number; colunas: number; abas: number }>;
   conflitantes: number;
@@ -668,6 +691,7 @@ export function resumirConsolidacao(r: ResultadoConsolidacao): ResumoConsolidaca
     erros: cont("erro"),
     postos: new Set(r.arquivos.map((a) => a.posto)).size,
     baixadas: r.abas.reduce((s, a) => s + a.baixadas, 0),
+    outrasContas: r.abas.reduce((s, a) => s + a.outrasContas, 0),
     abasNaoUsadas: r.arquivos.reduce((s, a) => s + a.abasNaoUsadas.length, 0),
     tabelas: r.tabelas.map((t) => ({ nome: t.nome, linhas: t.linhas.length, colunas: t.colunas.length, abas: t.abas })),
     conflitantes: r.repeticoes.filter((x) => x.tipo === "conflitante").length,
@@ -698,6 +722,11 @@ export function montarRelatorioConsolidacao(r: ResultadoConsolidacao, geradoEm: 
       "Bens baixados (não incluídos)",
       n(r.abas.reduce((s, a) => s + a.baixadas, 0)),
       r.opcoes.soAtivos ? "Linhas com data de baixa ou situação Baixado." : "Opção desligada: baixados incluídos.",
+    ],
+    [
+      "Bens de outras contas (não incluídos)",
+      n(r.abas.reduce((s, a) => s + a.outrasContas, 0)),
+      r.opcoes.contas.length > 0 ? `Mantida só a conta ${r.opcoes.contas.join(", ")}.` : "Opção desligada: todas as contas.",
     ],
     ["Postos", n(new Set(r.arquivos.map((a) => a.posto)).size), ""],
     ...r.tabelas.map((t) => [`Linhas na tabela "${t.nome}"`, n(t.linhas.length), `${t.abas} abas, ${t.colunas.length} colunas.`]),
@@ -776,6 +805,7 @@ export function montarRelatorioConsolidacao(r: ResultadoConsolidacao, geradoEm: 
       "Cabeçalho repetido",
       "Linhas de total",
       "Baixadas",
+      "Outras contas",
       "Colunas de cálculo descartadas",
       "Conferência",
       "Colunas do modelo ausentes",
@@ -793,17 +823,18 @@ export function montarRelatorioConsolidacao(r: ResultadoConsolidacao, geradoEm: 
       n(a.cabecalhoRepetido),
       n(a.totais),
       n(a.baixadas),
+      n(a.outrasContas),
       n(a.colunasCortadas),
       a.motivo
         ? "Não incluída"
-        : a.lidas === a.incluidas + a.vazias + a.cabecalhoRepetido + a.totais + a.baixadas
+        : a.lidas === a.incluidas + a.vazias + a.cabecalhoRepetido + a.totais + a.baixadas + a.outrasContas
           ? "OK"
           : "FALHA",
       a.ausentes.join("; "),
       a.motivo ?? "",
     ]),
-    coresFundo: r.abas.map((a) => (a.motivo ? Array(15).fill(COR_AVISO) : a.ausentes.length > 0 ? [...Array(13).fill(undefined), COR_AVISO] : [])),
-    larguras: [28, 50, 18, 18, 10, 10, 10, 8, 10, 10, 10, 12, 12, 50, 40],
+    coresFundo: r.abas.map((a) => (a.motivo ? Array(16).fill(COR_AVISO) : a.ausentes.length > 0 ? [...Array(14).fill(undefined), COR_AVISO] : [])),
+    larguras: [28, 50, 18, 18, 10, 10, 10, 8, 10, 10, 10, 10, 12, 12, 50, 40],
     filtro: true,
   });
 
@@ -851,7 +882,8 @@ export function montarRelatorioConsolidacao(r: ResultadoConsolidacao, geradoEm: 
     ["Colunas de cálculo", r.opcoes.cortarEmTitulo ? `A coluna \"${r.opcoes.cortarEmTitulo}\" e todas à direita dela (cálculos de depreciação do modelo) são descartadas; a aba Abas mostra quantas.` : "Nenhuma coluna é descartada."],
     ["Campos acima do cabeçalho", r.opcoes.camposAcima.length > 0 ? `O valor ao lado de ${r.opcoes.camposAcima.map((c) => `\"${c}\"`).join(", ")} vira uma coluna, repetida em cada linha da aba.` : "Nenhum."],
     ["Bens baixados", r.opcoes.soAtivos ? "Linhas com Data de baixa preenchida ou Situação \"Baixado\" ficam de fora e são contadas na aba Abas (coluna Baixadas)." : "Incluídos, como as demais linhas."],
-    ["Linhas excluídas", "Só linhas vazias, linhas que repetem o cabeçalho, linhas de total ou subtotal (\"Total\" numa das duas primeiras colunas) e, por opção, bens baixados. A aba Abas confere, para cada aba: lidas = incluídas + vazias + cabeçalho repetido + totais + baixadas."],
+    ["Conta SIAFI", r.opcoes.contas.length > 0 ? `Só bens da conta ${r.opcoes.contas.join(", ")} (Conta SIAFI, comparada só pelos dígitos). Abas sem a coluna Conta, como as de imóveis, ficam sem linhas. Os demais são contados na aba Abas (coluna Outras contas).` : "Todas as contas."],
+    ["Linhas excluídas", "Só linhas vazias, linhas que repetem o cabeçalho, linhas de total ou subtotal (\"Total\" numa das duas primeiras colunas) e, por opção, bens baixados e de outras contas. A aba Abas confere, para cada aba: lidas = incluídas + vazias + cabeçalho repetido + totais + baixadas + outras contas."],
     ["Arquivos repetidos", "Arquivos com o mesmo conteúdo (SHA-256) entram uma vez, preferindo o que não parece cópia; os demais ficam registrados na aba Arquivos."],
     ["Patrimônio repetido", "Mesmo número em mais de uma linha: idêntica (mesmos dados) ou conflitante. Nada é apagado; a aba Repetições lista todas as origens. Quando a coluna é só \"Número\" (numeração própria de cada planilha), a repetição é procurada dentro do mesmo arquivo."],
     ["Limite do Excel", "Tabela com mais de 1.000.000 de linhas é dividida em abas numeradas, na mesma ordem."],

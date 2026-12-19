@@ -21,6 +21,7 @@ import { renderizarOcorrencias } from "./telas/ocorrencias.js";
 import { renderizarPatrimonio } from "./telas/patrimonio.js";
 import { renderizarPlanilhas } from "./telas/planilhas.js";
 import { renderizarConsolidar } from "./telas/consolidar.js";
+import { renderizarFotos } from "./telas/fotos.js";
 
 const CHAVE_TEMA = "central-tema";
 
@@ -235,6 +236,9 @@ async function renderizarRota(): Promise<void> {
       break;
     case "consolidar":
       renderizarConsolidar(conteudo, ctx);
+      break;
+    case "fotos":
+      renderizarFotos(conteudo, ctx);
       break;
   }
 }

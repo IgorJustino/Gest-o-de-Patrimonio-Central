@@ -1,4 +1,5 @@
 import {
+  CONTA_ACERVO,
   OPCOES_CONSOLIDACAO_PADRAO,
   type OpcoesConsolidacao,
   type ResumoConsolidacao,
@@ -87,6 +88,7 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
     el("button", { classe: "secundario compacto", texto: "Selecionar arquivos", attrs: { type: "button" } }),
   );
   const caixaAtivos = el("input", { attrs: { type: "checkbox", checked: "checked" } }) as HTMLInputElement;
+  const caixaAcervo = el("input", { attrs: { type: "checkbox" } }) as HTMLInputElement;
   const status = el("div", { classe: "status-consolidacao" });
   const resultado = el("div");
 
@@ -100,6 +102,11 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
         texto: "A leitura e a consolidação acontecem neste navegador: os arquivos não são enviados ao servidor.",
       }),
       el("p", {}, el("label", {}, caixaAtivos, " Só bens ativos (deixa de fora os que têm data de baixa, contando quantos)")),
+      el(
+        "p",
+        {},
+        el("label", {}, caixaAcervo, ` Só acervo — conta SIAFI ${CONTA_ACERVO} (obras de arte e peças de exposição, antigo grupo 44)`),
+      ),
       zona,
       el("p", {}, btnPasta),
       inputArquivos,
@@ -150,7 +157,11 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
     try {
       const entradas: EntradaConsolidar[] = [];
       for (const a of arquivos) entradas.push({ caminho: caminhoDe(a), bytes: await a.arrayBuffer() });
-      const opcoes: OpcoesConsolidacao = { ...OPCOES_CONSOLIDACAO_PADRAO, soAtivos: caixaAtivos.checked };
+      const opcoes: OpcoesConsolidacao = {
+        ...OPCOES_CONSOLIDACAO_PADRAO,
+        soAtivos: caixaAtivos.checked,
+        contas: caixaAcervo.checked ? [CONTA_ACERVO] : [],
+      };
       const m = await pedir({ tipo: "consolidar", entradas, opcoes }, entradas.map((x) => x.bytes));
       status.textContent = "";
       if (m.tipo !== "fim") return;
@@ -181,6 +192,9 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
         `${formatarNumero(t.linhas)} linhas · ${t.colunas} colunas · ${t.abas} abas`,
       ]),
       ...(opcoes.soAtivos ? [["Bens baixados (não incluídos)", formatarNumero(r.baixadas)] as [string, string]] : []),
+      ...(opcoes.contas.length > 0
+        ? [["Bens de outras contas (não incluídos)", formatarNumero(r.outrasContas)] as [string, string]]
+        : []),
       ["Patrimônios repetidos (conflitantes)", formatarNumero(r.conflitantes)],
       ["Conferência dos totais", r.falhas.length === 0 ? "OK" : `FALHA (${r.falhas.join("; ")})`],
       ["Tempo", `${segundos.toFixed(1)} s`],
@@ -198,7 +212,7 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
       btn.textContent = "Gerando o Excel…";
       try {
         const m = await pedir({ tipo: "gerar", geradoEm: new Date().toLocaleString("pt-BR") });
-        if (m.tipo === "xlsx") baixar(`consolidacao-postos-${new Date().toISOString().slice(0, 10)}.xlsx`, m.blob);
+        if (m.tipo === "xlsx") baixar(`consolidacao-${opcoes.contas.length > 0 ? "acervo" : "postos"}-${new Date().toISOString().slice(0, 10)}.xlsx`, m.blob);
       } catch (erro) {
         resultado.appendChild(caixaErro(erro instanceof Error ? erro.message : "Erro ao gerar o Excel."));
       } finally {

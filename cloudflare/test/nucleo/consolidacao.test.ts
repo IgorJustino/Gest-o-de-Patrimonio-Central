@@ -5,6 +5,8 @@ import {
   consolidar,
   inferirPostos,
   montarRelatorioConsolidacao,
+  CONTA_ACERVO,
+  OPCOES_CONSOLIDACAO_PADRAO,
   type ArquivoLido,
 } from "../../src/nucleo/consolidacao.js";
 
@@ -118,5 +120,38 @@ describe("consolidação", () => {
     expect(r.abas.map((a) => a.motivo)).toEqual(["Cabeçalho não encontrado nas primeiras 50 linhas.", "Aba vazia."]);
     const abas = montarRelatorioConsolidacao(r, "agora");
     expect(abas.map((a) => a.nome)).toEqual(["Resumo", "Arquivos", "Abas", "Colunas", "Repetições", "Metodologia"]);
+  });
+
+  it("só acervo: mantém a conta 123110406, conta as outras e esvazia abas sem a coluna Conta", () => {
+    const cab = ["Número", "Conta SIAFI", "Descrição", "Data de baixa"];
+    const r = consolidar(
+      [
+        arquivo("Postos/Roma (E)/inv.xlsx", [
+          [
+            "Inventário",
+            [
+              cab,
+              [1, 123110406, "Tela a óleo", ""],
+              [2, 123110402, "Mesa", ""],
+              [3, "1.2.3.1.1.04.06", "Escultura", ""],
+              [],
+              [4, 123110406, "Gravura baixada", "01/01/2024"],
+            ],
+          ],
+        ]),
+        arquivo("Postos/Roma (E)/Imóveis/reg.xlsx", [["Registro Imóveis", [["Endereço", "Área"], ["Via Roma 1", 300]]]]),
+      ],
+      { ...OPCOES_CONSOLIDACAO_PADRAO, contas: [CONTA_ACERVO] },
+    );
+    const inv = r.tabelas.find((t) => t.nome === "Inventário")!;
+    expect(inv.linhas.map((l) => [l.valores.get("descricao"), l.linha])).toEqual([
+      ["Tela a óleo", 2],
+      ["Escultura", 4],
+    ]);
+    const aba = r.abas.find((a) => a.aba === "Inventário")!;
+    expect([aba.lidas, aba.incluidas, aba.vazias, aba.baixadas, aba.outrasContas]).toEqual([5, 2, 1, 1, 1]);
+    const imoveis = r.abas.find((a) => a.aba === "Registro Imóveis")!;
+    expect([imoveis.incluidas, imoveis.outrasContas]).toEqual([0, 1]);
+    expect(r.verificacoes.every((v) => v.ok)).toBe(true);
   });
 });

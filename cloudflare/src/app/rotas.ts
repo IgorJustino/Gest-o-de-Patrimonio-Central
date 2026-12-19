@@ -11,8 +11,9 @@ export type NomeTela =
   | "carga"
   | "ocorrencias"
   | "planilhas"
-  | "consolidar"
-  | "fotos";
+  | "postos"
+  | "postos-fotos"
+  | "postos-consolidar";
 
 export type Rota =
   | { tela: "entrar" }
@@ -36,8 +37,9 @@ export type Rota =
   | { tela: "carga" }
   | { tela: "ocorrencias"; tipo?: string; fonte?: string; pagina?: number }
   | { tela: "planilhas" }
-  | { tela: "consolidar" }
-  | { tela: "fotos" };
+  | { tela: "postos" }
+  | { tela: "postos-fotos"; filtro?: string }
+  | { tela: "postos-consolidar" };
 
 function inteiroPositivo(valor: string | null): number | undefined {
   if (!valor || !/^\d+$/.test(valor.trim())) return;
@@ -95,8 +97,13 @@ export function analisarHash(hashBruto: string): Rota {
   }
   if (caminho === "/coletas") return { tela: "coletas" };
   if (caminho === "/planilhas") return { tela: "planilhas" };
-  if (caminho === "/consolidar") return { tela: "consolidar" };
-  if (caminho === "/fotos") return { tela: "fotos" };
+  if (caminho === "/postos") return { tela: "postos" };
+  // "/consolidar" e "/fotos" eram os endereços antigos destas telas.
+  if (caminho === "/postos/consolidar" || caminho === "/consolidar") return { tela: "postos-consolidar" };
+  if (caminho === "/postos/fotos" || caminho === "/fotos") {
+    const filtro = new URLSearchParams(queryBruta).get("filtro")?.trim();
+    return filtro ? { tela: "postos-fotos", filtro } : { tela: "postos-fotos" };
+  }
   if (caminho === "/carga") return { tela: "carga" };
 
   if (caminho === "/cadastro") {

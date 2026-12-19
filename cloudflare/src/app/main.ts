@@ -22,6 +22,7 @@ import { renderizarPatrimonio } from "./telas/patrimonio.js";
 import { renderizarPlanilhas } from "./telas/planilhas.js";
 import { renderizarConsolidar } from "./telas/consolidar.js";
 import { renderizarFotos } from "./telas/fotos.js";
+import { renderizarPostos } from "./telas/postos.js";
 
 const CHAVE_TEMA = "central-tema";
 
@@ -98,6 +99,7 @@ function atualizarNavegacao(tela: NomeTela): void {
   let ativa = tela;
   if (tela === "patrimonio") ativa = "buscar";
   if (tela === "bem") ativa = "cadastro";
+  if (tela === "postos-fotos" || tela === "postos-consolidar") ativa = "postos";
   for (const link of navegacao.querySelectorAll("a[data-rota]")) {
     link.classList.toggle("ativo", link.getAttribute("data-rota") === ativa);
   }
@@ -234,11 +236,14 @@ async function renderizarRota(): Promise<void> {
     case "planilhas":
       renderizarPlanilhas(conteudo, ctx);
       break;
-    case "consolidar":
+    case "postos":
+      renderizarPostos(conteudo, ctx);
+      break;
+    case "postos-consolidar":
       renderizarConsolidar(conteudo, ctx);
       break;
-    case "fotos":
-      renderizarFotos(conteudo, ctx);
+    case "postos-fotos":
+      renderizarFotos(conteudo, ctx, rota.filtro);
       break;
   }
 }

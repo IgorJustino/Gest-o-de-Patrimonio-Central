@@ -27,7 +27,7 @@ export type PedidoConsolidar =
   | { tipo: "gerar"; geradoEm: string };
 
 export type MensagemConsolidar =
-  | { tipo: "progresso"; texto: string }
+  | { tipo: "progresso"; texto: string; feitos?: number; total?: number; atual?: string }
   | { tipo: "fim"; resumo: ResumoConsolidacao; ignorados: string[] }
   | { tipo: "xlsx"; blob: Blob }
   | { tipo: "erro"; mensagem: string };
@@ -80,7 +80,7 @@ async function lerTudo(entradas: EntradaConsolidar[], opcoes: OpcoesConsolidacao
 
   const arquivos: ArquivoLido[] = [];
   for (const [i, p] of planilhas.entries()) {
-    enviar({ tipo: "progresso", texto: `Lendo planilhas: ${i} de ${planilhas.length} — ${p.caminho}` });
+    enviar({ tipo: "progresso", texto: `Lendo planilhas: ${i} de ${planilhas.length}`, feitos: i, total: planilhas.length, atual: p.caminho });
     const base: ArquivoLido = {
       caminho: p.caminho,
       tamanho: p.dados.length,

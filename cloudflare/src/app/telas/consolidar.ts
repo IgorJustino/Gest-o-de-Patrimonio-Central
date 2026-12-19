@@ -8,6 +8,15 @@ import { CONFIG_COLETA_PADRAO, enderecoFavorito } from "../coleta-sharepoint.js"
 import type { EntradaConsolidar, MensagemConsolidar, PedidoConsolidar } from "../consolidar-worker.js";
 import { cabecalhoPagina, caixaAviso, caixaErro, el, formatarNumero, limparElemento } from "../dom.js";
 import type { ContextoApp } from "./comum.js";
+import {
+  CHAVE_CONSOLIDAR,
+  abasPostos,
+  avisoLocal,
+  caixaFavorito,
+  favoritoInstalado,
+  gravar,
+  type ConsolidacaoSalva,
+} from "./postos-comum.js";
 
 function baixar(nome: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
@@ -23,103 +32,180 @@ function caminhoDe(arquivo: File): string {
   return relativo && relativo.length > 0 ? relativo : arquivo.name;
 }
 
+function tamanho(bytes: number): string {
+  return bytes >= 1e6 ? `${(bytes / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} MB` : `${Math.ceil(bytes / 1e3)} KB`;
+}
+
+type Etapa = 1 | 2 | 3 | 4;
+
 export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp): void {
-  container.appendChild(
-    cabecalhoPagina("Consolidar planilhas", {
-      subtitulo: "Reúne as planilhas de todos os postos numa tabela geral, sem perder linha nem coluna",
+  const href = enderecoFavorito();
+  let arquivos: File[] = [];
+  let ocupado = false;
+  let worker: Worker | null = null;
+  let consolidadoCom: string | null = null;
+
+  const passos = el("ol", { classe: "passos", attrs: { "aria-label": "Etapas da consolidação" } });
+  function marcarEtapa(atual: Etapa): void {
+    limparElemento(passos);
+    ["Coletar", "Carregar", "Opções", "Resultado"].forEach((nome, i) => {
+      const n = (i + 1) as Etapa;
+      const feito = n < atual && (n !== 1 || favoritoInstalado("consolidar", href) || arquivos.length > 0);
+      const li = el(
+        "li",
+        { classe: `passo${n === atual ? " ativo" : feito ? " concluido" : ""}` },
+        el("span", { classe: "passo-num", texto: feito ? "✓" : String(n) }),
+        ` ${nome}`,
+      );
+      if (n === atual) li.setAttribute("aria-current", "step");
+      passos.appendChild(li);
+    });
+  }
+
+  container.append(
+    cabecalhoPagina("Consolidar inventários", {
+      subtitulo: "Reúne as planilhas de inventário de todos os postos numa tabela geral em Excel, sem perder linha nem coluna",
+    }),
+    abasPostos("consolidar"),
+    avisoLocal(),
+    passos,
+    caixaFavorito({
+      id: "consolidar",
+      rotulo: "Coletar planilhas dos postos",
+      href,
+      usar:
+        `Abra o site dos postos no SharePoint, já conectado, e clique no favorito. Ele junta num único .zip as planilhas da pasta "${CONFIG_COLETA_PADRAO.pasta}" ` +
+        `(biblioteca "${CONFIG_COLETA_PADRAO.biblioteca}"), pulando as pastas de histórico. Leva uns 10 minutos.`,
+      pronto: "Abra o SharePoint dos postos, clique no favorito e carregue o .zip na etapa 2.",
+      extra: el(
+        "details",
+        { classe: "fav-ajuda" },
+        el("summary", { texto: "Alternativa sem favorito: baixar pelo próprio SharePoint" }),
+        el("p", {
+          classe: "fav-ajuda-lista",
+          texto: `Na biblioteca "${CONFIG_COLETA_PADRAO.biblioteca}", abra a pasta "${CONFIG_COLETA_PADRAO.pasta}", selecione as pastas dos postos e clique em "Baixar". O SharePoint gera um .zip que esta tela também lê (deixe de fora as pastas de histórico).`,
+        }),
+      ),
+      aoMudar: () => marcarEtapa(etapaAtual()),
     }),
   );
 
-  // --- 1. Coleta ---------------------------------------------------------------------------
-  const favorito = el("a", {
-    classe: "botao-favorito",
-    texto: "Coletar do SharePoint",
-    attrs: { href: enderecoFavorito(), title: "Arraste para a barra de favoritos" },
-  });
-  favorito.addEventListener("click", (e) => {
-    e.preventDefault();
-    avisoFavorito.hidden = false;
-  });
-  const avisoFavorito = el("p", {
-    classe: "aviso",
-    texto: "Este botão não funciona aqui: arraste-o para a barra de favoritos e clique nele quando estiver no site do SharePoint.",
-  });
-  avisoFavorito.hidden = true;
-
-  container.appendChild(
-    el(
-      "section",
-      { classe: "painel" },
-      el("h2", { texto: "1. Coletar as planilhas do SharePoint" }),
-      el(
-        "ol",
-        {},
-        el("li", {}, "Arraste o botão abaixo para a barra de favoritos do navegador (uma vez só)."),
-        el("li", {}, "Abra o site do SharePoint dos postos, já logado, e clique no favorito."),
-        el(
-          "li",
-          {},
-          `Ele baixa as planilhas da pasta "${CONFIG_COLETA_PADRAO.pasta}" da biblioteca "${CONFIG_COLETA_PADRAO.biblioteca}", pulando as pastas de histórico, ` +
-            `guarda só as abas ${CONFIG_COLETA_PADRAO.abas.map((a) => `"${a}"`).join(" e ")} sem as linhas de fórmula vazias, e entrega um único zip, ` +
-            "com uma pasta por posto. Nada é enviado a outro lugar.",
-        ),
-      ),
-      el("p", {}, favorito),
-      avisoFavorito,
-      el("p", {
-        classe: "suave",
-        texto:
-          "Se o SharePoint bloquear o favorito: na biblioteca de documentos, selecione as pastas dos postos e use \"Baixar\"; o SharePoint entrega o mesmo zip.",
-      }),
-    ),
-  );
-
-  // --- 2. Consolidação -----------------------------------------------------------------------
+  // --- Etapa 2: carregar ---------------------------------------------------------------------
   const inputArquivos = el("input", {
     attrs: { type: "file", accept: ".zip,.xlsx,.xlsm,.xls,.csv", multiple: "multiple", hidden: "hidden" },
   }) as HTMLInputElement;
   const inputPasta = el("input", { attrs: { type: "file", hidden: "hidden" } }) as HTMLInputElement;
   inputPasta.setAttribute("webkitdirectory", "");
-  const btnPasta = el("button", { classe: "secundario compacto", texto: "Escolher uma pasta", attrs: { type: "button" } });
   const zona = el(
     "div",
-    { classe: "zona-soltar" },
-    el("p", { texto: "Arraste o zip da coleta (ou várias planilhas) para esta área, ou clique para selecionar." }),
-    el("button", { classe: "secundario compacto", texto: "Selecionar arquivos", attrs: { type: "button" } }),
+    { classe: "zona-soltar", attrs: { tabindex: "0", role: "button", "aria-label": "Escolher o zip da coleta ou as planilhas" } },
+    el("p", { texto: "Arraste aqui o .zip da coleta (ou várias planilhas), ou clique para escolher." }),
+    el("span", { classe: "botao secundario compacto", texto: "Selecionar arquivos" }),
   );
+  const btnPasta = el("button", { classe: "secundario compacto", texto: "Escolher uma pasta inteira", attrs: { type: "button" } });
+  const selecionados = el("div");
+  const painelCarregar = el(
+    "section",
+    { classe: "painel" },
+    el("h2", { texto: "2. Carregar os arquivos da coleta" }),
+    el("p", { classe: "suave", texto: "Os arquivos são lidos só neste navegador." }),
+    zona,
+    el("p", {}, btnPasta),
+    selecionados,
+    inputArquivos,
+    inputPasta,
+  );
+
+  // --- Etapa 3: opções ------------------------------------------------------------------------
   const caixaAtivos = el("input", { attrs: { type: "checkbox", checked: "checked" } }) as HTMLInputElement;
   const caixaAcervo = el("input", { attrs: { type: "checkbox" } }) as HTMLInputElement;
-  const status = el("div", { classe: "status-consolidacao" });
-  const resultado = el("div");
-
-  container.appendChild(
+  const btnConsolidar = el("button", { texto: "Consolidar planilhas", attrs: { type: "button" } });
+  const opcao = (caixa: HTMLInputElement, titulo: string, descricao: string) =>
     el(
-      "section",
-      { classe: "painel" },
-      el("h2", { texto: "2. Consolidar" }),
-      el("p", {
-        classe: "suave",
-        texto: "A leitura e a consolidação acontecem neste navegador: os arquivos não são enviados ao servidor.",
-      }),
-      el("p", {}, el("label", {}, caixaAtivos, " Só bens ativos (deixa de fora os que têm data de baixa, contando quantos)")),
-      el(
-        "p",
-        {},
-        el("label", {}, caixaAcervo, ` Só acervo — conta SIAFI ${CONTA_ACERVO} (obras de arte e peças de exposição, antigo grupo 44)`),
-      ),
-      zona,
-      el("p", {}, btnPasta),
-      inputArquivos,
-      inputPasta,
-      status,
-      resultado,
+      "div",
+      { classe: "cons-opcao" },
+      el("label", { classe: "marcar" }, caixa, " ", el("strong", { texto: titulo })),
+      el("p", { texto: descricao }),
+    );
+  const painelOpcoes = el(
+    "section",
+    { classe: "painel" },
+    el("h2", { texto: "3. O que incluir na tabela geral" }),
+    el(
+      "div",
+      { classe: "cons-opcoes-lista" },
+      opcao(caixaAtivos, "Só bens ativos", "Deixa de fora os bens que já têm data de baixa. Quantos ficaram de fora aparece no resultado."),
+      opcao(caixaAcervo, `Só acervo (conta SIAFI ${CONTA_ACERVO})`, "Inclui apenas obras de arte e peças de exposição (antigo grupo 44)."),
     ),
+    btnConsolidar,
   );
 
-  let ocupado = false;
-  let worker: Worker | null = null;
+  // --- Progresso e resultado --------------------------------------------------------------------
+  const barra = el("progress", { classe: "progresso-carga" }) as HTMLProgressElement;
+  const linhaProgresso = el("div", { classe: "cons-progresso-linha" });
+  const arquivoProgresso = el("div", { classe: "mono suave cons-progresso-arquivo" });
+  const painelProgresso = el(
+    "section",
+    { classe: "painel cons-progresso", attrs: { role: "status", "aria-live": "polite" } },
+    linhaProgresso,
+    barra,
+    arquivoProgresso,
+  );
+  painelProgresso.hidden = true;
+  const painelResultado = el("section", { classe: "painel cons-resultado" });
+  painelResultado.hidden = true;
+  container.append(painelCarregar, painelOpcoes, painelProgresso, painelResultado);
 
-  /** Manda um pedido ao Worker e espera a resposta final (fim ou xlsx), mostrando o progresso. */
+  function opcoesAtuais(): OpcoesConsolidacao {
+    return { ...OPCOES_CONSOLIDACAO_PADRAO, soAtivos: caixaAtivos.checked, contas: caixaAcervo.checked ? [CONTA_ACERVO] : [] };
+  }
+  const assinatura = () =>
+    `${arquivos.map((a) => `${caminhoDe(a)}:${a.size}`).join("|")}#${caixaAtivos.checked}#${caixaAcervo.checked}`;
+
+  function etapaAtual(): Etapa {
+    if (!painelResultado.hidden) return 4;
+    if (arquivos.length > 0) return 3;
+    return favoritoInstalado("consolidar", href) ? 2 : 1;
+  }
+
+  function atualizar(): void {
+    limparElemento(selecionados);
+    if (arquivos.length > 0) {
+      const trocar = el("button", { classe: "secundario compacto", texto: "Trocar arquivos", attrs: { type: "button" } });
+      trocar.disabled = ocupado;
+      trocar.addEventListener("click", () => inputArquivos.click());
+      const total = arquivos.reduce((s, a) => s + a.size, 0);
+      selecionados.appendChild(
+        el(
+          "div",
+          { classe: "cons-arquivos-selecionados" },
+          el(
+            "span",
+            {},
+            "📦 ",
+            el("strong", { texto: arquivos.length === 1 ? caminhoDe(arquivos[0]!) : `${arquivos.length} arquivos selecionados` }),
+            ` · ${tamanho(total)}`,
+          ),
+          trocar,
+        ),
+      );
+    }
+    btnConsolidar.disabled = ocupado || arquivos.length === 0;
+    btnConsolidar.textContent =
+      consolidadoCom && consolidadoCom !== assinatura() ? "Consolidar novamente" : "Consolidar planilhas";
+    for (const c of [caixaAtivos, caixaAcervo, btnPasta]) c.disabled = ocupado;
+    zona.setAttribute("aria-disabled", String(ocupado));
+    marcarEtapa(etapaAtual());
+  }
+
+  function escolher(lista: File[]): void {
+    if (ocupado || lista.length === 0) return;
+    arquivos = lista;
+    painelResultado.hidden = true;
+    consolidadoCom = null;
+    atualizar();
+  }
+
   function pedir(pedido: PedidoConsolidar, transferir: Transferable[] = []): Promise<MensagemConsolidar> {
     if (!worker) worker = new Worker("/consolidar-worker.js", { type: "module" });
     const w = worker;
@@ -127,7 +213,14 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
       const aoMensagem = (e: MessageEvent<MensagemConsolidar>) => {
         const m = e.data;
         if (m.tipo === "progresso") {
-          status.textContent = m.texto;
+          linhaProgresso.textContent = m.texto;
+          arquivoProgresso.textContent = m.atual ?? "";
+          if (m.total) {
+            barra.max = m.total;
+            barra.value = m.feitos ?? 0;
+          } else {
+            barra.removeAttribute("value");
+          }
           return;
         }
         w.removeEventListener("message", aoMensagem);
@@ -140,7 +233,7 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
         w.removeEventListener("error", aoErro);
         w.terminate();
         worker = null;
-        rejeitar(new Error("Falha ao processar os arquivos no navegador (memória insuficiente?)."));
+        rejeitar(new Error("Não foi possível ler os arquivos neste navegador (feche outras abas e tente de novo)."));
       };
       w.addEventListener("message", aoMensagem);
       w.addEventListener("error", aoErro);
@@ -148,90 +241,146 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
     });
   }
 
-  async function processar(arquivos: File[]): Promise<void> {
+  async function consolidar(): Promise<void> {
     if (ocupado || arquivos.length === 0) return;
     ocupado = true;
-    limparElemento(resultado);
-    status.textContent = `Abrindo ${arquivos.length} arquivo(s)…`;
+    painelResultado.hidden = true;
+    painelProgresso.hidden = false;
+    linhaProgresso.textContent = `Abrindo ${arquivos.length} arquivo(s)…`;
+    arquivoProgresso.textContent = "";
+    barra.removeAttribute("value");
+    atualizar();
     const inicio = performance.now();
+    const opcoes = opcoesAtuais();
     try {
       const entradas: EntradaConsolidar[] = [];
       for (const a of arquivos) entradas.push({ caminho: caminhoDe(a), bytes: await a.arrayBuffer() });
-      const opcoes: OpcoesConsolidacao = {
-        ...OPCOES_CONSOLIDACAO_PADRAO,
-        soAtivos: caixaAtivos.checked,
-        contas: caixaAcervo.checked ? [CONTA_ACERVO] : [],
-      };
       const m = await pedir({ tipo: "consolidar", entradas, opcoes }, entradas.map((x) => x.bytes));
-      status.textContent = "";
       if (m.tipo !== "fim") return;
-      if (m.resumo.arquivos === 0) {
-        resultado.appendChild(caixaAviso("Nenhuma planilha (.xlsx, .xlsm, .xls ou .csv) encontrada nos arquivos escolhidos."));
-        return;
-      }
+      consolidadoCom = assinatura();
+      const salvo: ConsolidacaoSalva = {
+        geradoEm: new Date().toISOString(),
+        arquivo: arquivos.length === 1 ? caminhoDe(arquivos[0]!) : `${arquivos.length} arquivos`,
+        soAtivos: opcoes.soAtivos,
+        soAcervo: opcoes.contas.length > 0,
+        resumo: m.resumo,
+      };
+      gravar(CHAVE_CONSOLIDAR, salvo);
       mostrarResultado(m.resumo, m.ignorados, opcoes, (performance.now() - inicio) / 1000);
     } catch (erro) {
-      status.textContent = "";
-      resultado.appendChild(caixaErro(erro instanceof Error ? erro.message : "Erro ao consolidar."));
+      limparElemento(painelResultado);
+      painelResultado.hidden = false;
+      painelResultado.appendChild(caixaErro(erro instanceof Error ? erro.message : "Erro ao consolidar."));
     } finally {
       ocupado = false;
-      inputArquivos.value = "";
-      inputPasta.value = "";
+      painelProgresso.hidden = true;
+      atualizar();
     }
   }
 
   function mostrarResultado(r: ResumoConsolidacao, ignorados: string[], opcoes: OpcoesConsolidacao, segundos: number): void {
-    const linhas: Array<[string, string]> = [
-      ["Planilhas encontradas", formatarNumero(r.arquivos)],
-      ["Lidas", formatarNumero(r.lidos)],
-      ["Idênticas a outra (não incluídas)", formatarNumero(r.repetidos)],
-      ["Com erro de leitura", formatarNumero(r.erros)],
-      ["Postos", formatarNumero(r.postos)],
+    limparElemento(painelResultado);
+    painelResultado.hidden = false;
+    if (r.arquivos === 0) {
+      painelResultado.appendChild(caixaAviso("Nenhuma planilha (.xlsx, .xlsm, .xls ou .csv) encontrada nos arquivos escolhidos."));
+      return;
+    }
+    const btnExcel = el("button", { texto: "Baixar tabela geral (Excel)", attrs: { type: "button" } });
+    btnExcel.addEventListener("click", async () => {
+      if (ocupado) return;
+      ocupado = true;
+      btnExcel.disabled = true;
+      btnExcel.setAttribute("aria-busy", "true");
+      btnExcel.textContent = "Gerando o Excel…";
+      painelProgresso.hidden = false;
+      barra.removeAttribute("value");
+      arquivoProgresso.textContent = "";
+      atualizar();
+      try {
+        const m = await pedir({ tipo: "gerar", geradoEm: new Date().toLocaleString("pt-BR") });
+        if (m.tipo === "xlsx") {
+          baixar(`consolidacao-${opcoes.contas.length > 0 ? "acervo" : "postos"}-${new Date().toISOString().slice(0, 10)}.xlsx`, m.blob);
+        }
+      } catch (erro) {
+        painelResultado.appendChild(caixaErro(erro instanceof Error ? erro.message : "Erro ao gerar o Excel."));
+      } finally {
+        ocupado = false;
+        painelProgresso.hidden = true;
+        btnExcel.disabled = false;
+        btnExcel.removeAttribute("aria-busy");
+        btnExcel.textContent = "Baixar tabela geral (Excel)";
+        atualizar();
+      }
+    });
+    const nova = el("button", { classe: "secundario", texto: "Nova consolidação", attrs: { type: "button" } });
+    nova.addEventListener("click", () => {
+      arquivos = [];
+      consolidadoCom = null;
+      painelResultado.hidden = true;
+      worker?.terminate();
+      worker = null;
+      atualizar();
+    });
+    const linhasTotal = r.tabelas.reduce((s, t) => s + t.linhas, 0);
+    const kpi = (rotulo: string, valor: string) =>
+      el("div", { classe: "kpi-item" }, el("div", { classe: "kpi-rotulo", texto: rotulo }), el("div", { classe: "kpi-valor", texto: valor }));
+    const detalhes: Array<[string, string]> = [
       ...r.tabelas.map((t): [string, string] => [
         `Tabela "${t.nome}"`,
         `${formatarNumero(t.linhas)} linhas · ${t.colunas} colunas · ${t.abas} abas`,
       ]),
-      ...(opcoes.soAtivos ? [["Bens baixados (não incluídos)", formatarNumero(r.baixadas)] as [string, string]] : []),
+      ["Planilhas idênticas a outra (não repetidas)", formatarNumero(r.repetidos)],
+      ["Planilhas com erro de leitura", formatarNumero(r.erros)],
+      ...(opcoes.soAtivos ? [["Bens baixados (deixados de fora)", formatarNumero(r.baixadas)] as [string, string]] : []),
       ...(opcoes.contas.length > 0
-        ? [["Bens de outras contas (não incluídos)", formatarNumero(r.outrasContas)] as [string, string]]
+        ? [["Bens de outras contas (deixados de fora)", formatarNumero(r.outrasContas)] as [string, string]]
         : []),
-      ["Patrimônios repetidos (conflitantes)", formatarNumero(r.conflitantes)],
-      ["Conferência dos totais", r.falhas.length === 0 ? "OK" : `FALHA (${r.falhas.join("; ")})`],
-      ["Tempo", `${segundos.toFixed(1)} s`],
+      ["Patrimônios repetidos com dados diferentes", formatarNumero(r.conflitantes)],
     ];
-    const tabela = el(
-      "table",
-      { classe: "tabela" },
-      el("tbody", {}, ...linhas.map(([k, v]) => el("tr", {}, el("th", { texto: k }), el("td", { texto: v })))),
+    painelResultado.append(
+      el("h2", { texto: "4. Resultado" }),
+      el(
+        "div",
+        { classe: "cons-resultado-topo" },
+        r.falhas.length === 0
+          ? el("span", { classe: "cons-selo-ok", texto: "✓ Conferência dos totais OK: todas as linhas conferem" })
+          : caixaErro(`Atenção: a conferência dos totais encontrou falhas (${r.falhas.join("; ")}). Veja a aba Resumo do Excel.`),
+        el("div", { classe: "acoes" }, btnExcel, nova),
+      ),
+      el(
+        "div",
+        { classe: "faixa-kpis" },
+        kpi("Postos", formatarNumero(r.postos)),
+        kpi("Planilhas lidas", formatarNumero(r.lidos)),
+        kpi("Total de linhas", formatarNumero(linhasTotal)),
+        kpi("Tempo", `${segundos.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} s`),
+      ),
+      el("table", { classe: "tabela" }, el("tbody", {}, ...detalhes.map(([k, v]) => el("tr", {}, el("th", { texto: k }), el("td", { texto: v }))))),
+      linhasTotal > 100_000 ? el("p", { classe: "suave", texto: "Com muitas linhas, gerar o Excel pode levar alguns minutos." }) : "",
+      ignorados.length > 0
+        ? el(
+            "details",
+            { classe: "fav-ajuda" },
+            el("summary", { texto: `${ignorados.length} arquivo(s) que não são planilhas foram ignorados` }),
+            el("ul", { classe: "fav-ajuda-lista" }, ...ignorados.slice(0, 200).map((n) => el("li", { texto: n }))),
+          )
+        : "",
     );
-    const btn = el("button", { texto: "Baixar tabela geral (Excel)", attrs: { type: "button" } });
-    btn.addEventListener("click", async () => {
-      if (ocupado) return;
-      ocupado = true;
-      btn.disabled = true;
-      btn.textContent = "Gerando o Excel…";
-      try {
-        const m = await pedir({ tipo: "gerar", geradoEm: new Date().toLocaleString("pt-BR") });
-        if (m.tipo === "xlsx") baixar(`consolidacao-${opcoes.contas.length > 0 ? "acervo" : "postos"}-${new Date().toISOString().slice(0, 10)}.xlsx`, m.blob);
-      } catch (erro) {
-        resultado.appendChild(caixaErro(erro instanceof Error ? erro.message : "Erro ao gerar o Excel."));
-      } finally {
-        status.textContent = "";
-        ocupado = false;
-        btn.disabled = false;
-        btn.textContent = "Baixar tabela geral (Excel)";
-      }
-    });
-    resultado.append(tabela, el("div", { classe: "acoes" }, btn));
-    if (r.falhas.length > 0) resultado.appendChild(caixaErro("A conferência dos totais falhou: veja a aba Resumo do Excel."));
-    if (ignorados.length > 0) {
-      resultado.appendChild(
-        caixaAviso(`${ignorados.length} arquivo(s) que não são planilhas foram ignorados (ex.: ${ignorados.slice(0, 3).join(", ")}).`),
-      );
-    }
+    painelResultado.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
-  zona.addEventListener("click", () => inputArquivos.click());
+  btnConsolidar.addEventListener("click", () => void consolidar());
+  caixaAtivos.addEventListener("change", atualizar);
+  caixaAcervo.addEventListener("change", atualizar);
+  zona.addEventListener("click", () => {
+    if (!ocupado) inputArquivos.click();
+  });
+  zona.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && !ocupado) {
+      e.preventDefault();
+      inputArquivos.click();
+    }
+  });
   btnPasta.addEventListener("click", () => inputPasta.click());
   zona.addEventListener("dragover", (e) => {
     e.preventDefault();
@@ -241,8 +390,15 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
   zona.addEventListener("drop", (e) => {
     e.preventDefault();
     zona.classList.remove("arrastando");
-    void processar([...(e.dataTransfer?.files ?? [])]);
+    escolher([...(e.dataTransfer?.files ?? [])]);
   });
-  inputArquivos.addEventListener("change", () => void processar([...(inputArquivos.files ?? [])]));
-  inputPasta.addEventListener("change", () => void processar([...(inputPasta.files ?? [])]));
+  inputArquivos.addEventListener("change", () => {
+    escolher([...(inputArquivos.files ?? [])]);
+    inputArquivos.value = "";
+  });
+  inputPasta.addEventListener("change", () => {
+    escolher([...(inputPasta.files ?? [])]);
+    inputPasta.value = "";
+  });
+  atualizar();
 }

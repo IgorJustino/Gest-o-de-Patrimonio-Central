@@ -113,4 +113,13 @@ describe("rotas por hash", () => {
   it("faz fallback para buscar em rota desconhecida", () => {
     expect(analisarHash("#/inexistente")).toEqual({ tela: "buscar" });
   });
+
+  it("área Postos no exterior, com os endereços antigos redirecionados", () => {
+    expect(analisarHash("#/postos")).toEqual({ tela: "postos" });
+    expect(analisarHash("#/postos/fotos")).toEqual({ tela: "postos-fotos" });
+    expect(analisarHash("#/postos/fotos?filtro=pendentes")).toEqual({ tela: "postos-fotos", filtro: "pendentes" });
+    expect(analisarHash("#/postos/consolidar")).toEqual({ tela: "postos-consolidar" });
+    expect(analisarHash("#/fotos")).toEqual({ tela: "postos-fotos" });
+    expect(analisarHash("#/consolidar")).toEqual({ tela: "postos-consolidar" });
+  });
 });

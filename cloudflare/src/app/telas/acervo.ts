@@ -225,11 +225,12 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: FiltroAce
         }),
       );
     }
-    if (lista.outrasTabelas.length > 0) {
+    const outras = lista.outrasTabelas.filter((t) => t.linhas > 0);
+    if (outras.length > 0) {
       avisos.push(
         el("p", {
           classe: "suave",
-          texto: `Fora da lista: ${lista.outrasTabelas.map((t) => `${t.nome} (${formatarNumero(t.linhas)} linhas)`).join(", ")}. Estão no Excel da consolidação.`,
+          texto: `Fora da lista: ${outras.map((t) => `${t.nome} (${formatarNumero(t.linhas)} linhas)`).join(", ")}. Estão no Excel da consolidação.`,
         }),
       );
     }

@@ -91,9 +91,19 @@ const COR_CABECALHO = "#1f4e8c";
 export function nomesAbasValidos(nomes: string[]): string[] {
   const usados = new Set<string>();
   return nomes.map((nome) => {
-    // Corta por caractere (ponto de código), nunca no meio de um par substituto.
-    const corte = (t: string, n: number) => Array.from(t).slice(0, n).join("");
-    const base = corte(nome.replace(/[[\]:*?/\\]/g, "-").trim() || "Aba", 31);
+    // O Excel limita a 31 unidades UTF-16: corta por caractere inteiro, sem partir um par
+    // substituto e sem passar do limite.
+    const corte = (t: string, n: number) => {
+      let saida = "";
+      for (const ch of t) {
+        if (saida.length + ch.length > n) break;
+        saida += ch;
+      }
+      return saida;
+    };
+    // Apóstrofo não pode abrir nem fechar o nome.
+    const semApostrofo = (t: string) => t.replace(/^'+|'+$/g, "").trim();
+    const base = semApostrofo(corte(semApostrofo(nome.replace(/[[\]:*?/\\]/g, "-").trim()) || "Aba", 31)) || "Aba";
     let candidato = base;
     for (let n = 2; usados.has(candidato.toLowerCase()); n++) {
       const sufixo = ` (${n})`;

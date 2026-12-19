@@ -69,8 +69,34 @@ export function rotuloClasse(c: ClasseCelula, a: string, b: string): string {
   }[c];
 }
 
+/** Revocação: só entram os estratos com bens, para um estrato vazio não anular a conta. */
+export function formulaRevocacao(
+  contagem: Record<StatusConciliacao, number>,
+  acerto: (e: Estrato) => string,
+): string {
+  const nDiv = contagem.divergente;
+  const encontrados = nDiv > 0 ? `(${nDiv}*${acerto("divergente")})` : "0";
+  const perdidos = (["sugestao", "incompleto", "equivalente", "igual"] as const)
+    .filter((e) => contagem[e] > 0)
+    .map((e) => `(${contagem[e]}*(1-${acerto(e)}))`);
+  return `IFERROR(${encontrados}/(${[encontrados, ...perdidos].join("+")}),"")`;
+}
+
 function rotuloEstrato(e: Estrato, a: string, b: string): string {
-  return { divergente: "Divergente", sugestao: "Sugestão", igual: "Igual ou equivalente", so_a: `Só em ${a}`, so_b: `Só em ${b}` }[e];
+  return {
+    divergente: "Divergente",
+    sugestao: "Sugestão",
+    incompleto: "Incompleto",
+    equivalente: "Equivalente",
+    igual: "Igual",
+    so_a: `Só em ${a}`,
+    so_b: `Só em ${b}`,
+  }[e];
+}
+
+/** Texto literal num critério de COUNTIF: escapa curingas (~ * ?) e aspas. */
+function criterioLiteral(texto: string): string {
+  return texto.replace(/[~*?]/g, "~$&").replace(/"/g, '""');
 }
 
 const DEFINICAO_STATUS: Record<StatusConciliacao, string> = {
@@ -219,6 +245,8 @@ export function montarRelatorioConciliacao(r: ResultadoConciliacao, opcoes: Opco
   );
 
   // --- Ambíguos e repetições --------------------------------------------------------------
+  // A descrição já tem coluna própria: não repetir quando ela também é comparada.
+  const camposSemDescricao = campos.filter((c) => c !== "descricao");
   const repeticoesPorChave = new Map(r.repeticoes.map((x) => [`${x.lado}|${x.busca}`, x]));
   const ambiguos: unknown[][] = [];
   for (const l of por(["ambiguo"])) {
@@ -234,7 +262,7 @@ export function montarRelatorioConciliacao(r: ResultadoConciliacao, opcoes: Opco
           nome,
           n(o.linha),
           o.campos.descricao ?? "",
-          ...campos.map((c) => o.campos[c] ?? ""),
+          ...camposSemDescricao.map((c) => o.campos[c] ?? ""),
           rep ? (rep.tipo === "identica" ? "Repetição idêntica" : "Repetição conflitante") : "Sem repetição",
         ]);
       }
@@ -313,13 +341,15 @@ export function montarRelatorioConciliacao(r: ResultadoConciliacao, opcoes: Opco
       painel.push([
         m.nome,
         { formula: `IF(D${linha}=0,"",C${linha}/D${linha})`, formato: "0.0%" },
-        // "Analisar" é decisão pendente: não confirma a divergência.
-        { formula: `COUNTIF(${faixa},"?*")-COUNTIF(${faixa},"Analisar")` },
+        // Só "Corrigir ..." confirma a divergência; "Analisar" está pendente e
+        // "Equivalente (propor regra)" a nega.
+        { formula: `COUNTIF(${faixa},"Corrigir*")` },
         n(m.denominador),
         m.definicao,
       ]);
     } else if (m.numerador === null) {
-      painel.push([m.nome, "não registrado", "", n(m.denominador), `${m.definicao} A origem não registrou as linhas sem número e VAGO.`]);
+      // O conhecido é o numerador (linhas com número); o total lido é que falta.
+      painel.push([m.nome, "não registrado", n(m.denominador), "não registrado", `${m.definicao} A origem não registrou as linhas sem número e VAGO.`]);
     } else {
       painel.push([m.nome, pct(m.numerador, m.denominador), n(m.numerador), n(m.denominador), m.definicao]);
     }
@@ -329,7 +359,7 @@ export function montarRelatorioConciliacao(r: ResultadoConciliacao, opcoes: Opco
     const rotulo = rotuloEstrato(e, a, b);
     const linha = linhaExcel();
     linhaAcerto.set(e, linha);
-    const criterio = `Amostra!$A:$A,"${rotulo.replace(/"/g, '""')}"`;
+    const criterio = `Amostra!$A:$A,"${criterioLiteral(rotulo)}"`;
     const conf = `Amostra!$${colConferencia}:$${colConferencia}`;
     const conferidos = `COUNTIFS(${criterio},${conf},"Correto")+COUNTIFS(${criterio},${conf},"Incorreto")`;
     painel.push([
@@ -337,24 +367,15 @@ export function montarRelatorioConciliacao(r: ResultadoConciliacao, opcoes: Opco
       { formula: `IF(D${linha}=0,"",C${linha}/D${linha})`, formato: "0.0%" },
       { formula: `COUNTIFS(${criterio},${conf},"Correto")` },
       { formula: conferidos },
-      "Proporção marcada como Correto entre os itens conferidos do estrato (aba Amostra). Para divergentes, é a precisão estimada.",
+      "Proporção marcada Correto entre os itens conferidos do estrato (aba Amostra). Correto = a situação atribuída está certa. Para divergentes, é a precisão estimada.",
     ]);
   }
-  const nDiv = r.contagem.divergente;
-  const nIg = r.contagem.igual + r.contagem.equivalente;
-  const nSug = r.contagem.sugestao;
-  const pDiv = `B${linhaAcerto.get("divergente")}`;
-  const pIg = `B${linhaAcerto.get("igual")}`;
-  const pSug = `B${linhaAcerto.get("sugestao")}`;
   painel.push([
     "Revocação estimada das divergências",
-    {
-      formula: `IFERROR((${nDiv}*${pDiv})/((${nDiv}*${pDiv})+(${nIg}*(1-${pIg}))+(${nSug}*(1-${pSug}))),"")`,
-      formato: "0.0%",
-    },
+    { formula: formulaRevocacao(r.contagem, (e) => `B${linhaAcerto.get(e)}`), formato: "0.0%" },
     "",
     "",
-    "Divergências reais encontradas sobre as reais estimadas: (divergentes × precisão) ÷ (divergentes × precisão + iguais × taxa de erro dos iguais + sugestões × taxa de erro das sugestões). Uma sugestão marcada Incorreto é divergência real não detectada. Exige conferir as três amostras.",
+    "Divergências reais encontradas sobre as reais estimadas: (divergentes × precisão) ÷ (divergentes × precisão + Σ estrato × taxa de erro), somando sugestões, incompletos, equivalentes e iguais. Um item desses estratos marcado Incorreto é divergência real não detectada. Estratos vazios ficam fora da conta.",
   ]);
   painel.push([
     "Impressão do resultado (SHA-256)",
@@ -417,7 +438,8 @@ export function montarRelatorioConciliacao(r: ResultadoConciliacao, opcoes: Opco
   item("Ressalva", "Uma divergência só é confirmada quando a decisão é registrada na aba Divergências.");
   item("Ressalva", "A unidade responsável, sozinha, não determina se um bem pertence ao acervo histórico (RN72 pendente).");
   item("Ressalva", "Os valores mostrados são os originais das planilhas; a normalização é usada só para comparar.");
-  item("Ressalva", "A amostra estima a precisão por estrato; a revocação é aproximada e depende de conferir também os iguais e os não correspondidos.");
+  item("Ressalva", "A amostra estima a precisão por estrato; a revocação é aproximada e depende de conferir os divergentes e os estratos sem divergência (sugestões, incompletos, equivalentes e iguais). Os não correspondidos (Só em …) medem a qualidade do cruzamento pelo número, não entram na revocação.");
+  item("Conferência", "Na aba Amostra, Correto = a situação atribuída está certa (para sugestão: é mesmo a mesma informação); Incorreto = está errada (para sugestão, igual ou equivalente: é divergência real).");
 
   return [
     {
@@ -432,8 +454,8 @@ export function montarRelatorioConciliacao(r: ResultadoConciliacao, opcoes: Opco
     incompletos,
     {
       nome: "Ambíguos",
-      cabecalho: ["Patrimônio", "Planilha", "Linha", "Descrição", ...campos.map((c) => CAMPOS[c]), "Tipo"],
-      larguras: [16, 10, 9, 50, ...campos.map(() => 28), 22],
+      cabecalho: ["Patrimônio", "Planilha", "Linha", "Descrição", ...camposSemDescricao.map((c) => CAMPOS[c]), "Tipo"],
+      larguras: [16, 10, 9, 50, ...camposSemDescricao.map(() => 28), 22],
       linhas: ambiguos,
       filtro: true,
     },

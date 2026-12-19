@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { conciliar, impressaoResultado, type LadoConciliacao } from "../../src/nucleo/conciliacao.js";
 import { gerarXlsxAbas, letraColuna, nomesAbasValidos } from "../../src/nucleo/exportacao.js";
 import { chaveBusca } from "../../src/nucleo/normalizacao.js";
-import { montarRelatorioConciliacao, type OrigemPlanilha } from "../../src/nucleo/relatorio-comparacao.js";
+import { formulaRevocacao, montarRelatorioConciliacao, type OrigemPlanilha } from "../../src/nucleo/relatorio-comparacao.js";
 
 const contrato = JSON.parse(readFileSync(new URL("../../../contrato/conciliacao.json", import.meta.url), "utf8"));
 const caso = contrato.casos[0];
@@ -70,9 +70,13 @@ describe("relatório de conciliação", () => {
     const painel = strFromU8(zip["xl/worksheets/sheet1.xml"]!);
     const faixa = `'Divergências'!${colDecisao}2:${colDecisao}2`;
     // "Analisar" não confirma divergência.
-    expect(painel).toContain(`<f>COUNTIF(${faixa},"?*")-COUNTIF(${faixa},"Analisar")</f>`);
+    // Só "Corrigir ..." confirma; "Analisar" e "Equivalente (propor regra)" não.
+    expect(painel).toContain(`<f>COUNTIF(${faixa},"Corrigir*")</f>`);
     // A revocação inclui as sugestões (falsos negativos possíveis), não só os iguais.
-    expect(painel).toMatch(/<f>IFERROR\(\(1\*B\d+\)\/\(\(1\*B\d+\)\+\(4\*\(1-B\d+\)\)\+\(4\*\(1-B\d+\)\)\),""\)<\/f>/);
+    // Sugestões (4), incompletos (1), equivalentes (1) e iguais (3) entram como possíveis perdidos.
+    expect(painel).toMatch(
+      /<f>IFERROR\(\(1\*B\d+\)\/\(\(1\*B\d+\)\+\(4\*\(1-B\d+\)\)\+\(1\*\(1-B\d+\)\)\+\(1\*\(1-B\d+\)\)\+\(3\*\(1-B\d+\)\)\),""\)<\/f>/,
+    );
     // O acerto conta só Correto e Incorreto, não qualquer texto.
     expect(painel).toContain(',"Correto")+COUNTIFS(');
     expect(strFromU8(zip["xl/workbook.xml"]!)).toContain("_xlnm._FilterDatabase");
@@ -89,9 +93,13 @@ describe("relatório de conciliação", () => {
   });
 
   it("corta o nome da aba sem partir caractere e omite lista acima de 255", async () => {
-    const [nome] = nomesAbasValidos(["A".repeat(30) + "𐐀𐐀"]);
-    expect(Array.from(nome!)).toHaveLength(31);
-    expect(nome!.endsWith("𐐀")).toBe(true);
+    // O Excel conta 31 unidades UTF-16: o caractere fora do plano básico (2 unidades) não cabe.
+    const [nome, comApostrofo] = nomesAbasValidos(["A".repeat(30) + "𐐀𐐀", "'CGPH'"]);
+    expect(nome).toBe("A".repeat(30));
+    expect(comApostrofo).toBe("CGPH");
+    const [curto] = nomesAbasValidos(["A".repeat(29) + "𐐀𐐀"]);
+    expect(curto).toBe("A".repeat(29) + "𐐀");
+    await gerarXlsxAbas([{ nome: "A".repeat(29) + "𐐀𐐀", cabecalho: ["a"], linhas: [["1"]] }]);
     const longa = Array.from({ length: 30 }, (_, i) => `Opção número ${i}`);
     const zip = unzipSync(
       new Uint8Array(
@@ -113,6 +121,39 @@ describe("relatório de conciliação", () => {
       geradoEm: "h",
     });
     expect(abas[0]!.linhas.find((l) => String(l[0]).startsWith("Cobertura (CGPH)"))![1]).toBe("não registrado");
+  });
+
+  it("revocação ignora estratos vazios e sem divergentes não dá erro", () => {
+    const zero = { divergente: 0, sugestao: 0, ambiguo: 0, incompleto: 0, equivalente: 0, igual: 0, so_a: 0, so_b: 0 };
+    const acerto = (e: string) => `P_${e}`;
+    expect(formulaRevocacao({ ...zero, divergente: 20, igual: 200 }, acerto)).toBe(
+      'IFERROR((20*P_divergente)/((20*P_divergente)+(200*(1-P_igual))),"")',
+    );
+    expect(formulaRevocacao({ ...zero, igual: 5 }, acerto)).toBe('IFERROR(0/(0+(5*(1-P_igual))),"")');
+  });
+
+  it("escapa curingas no critério do estrato", async () => {
+    const r = conciliar({ ...lado(caso.a), nome: "CG*" }, { ...lado(caso.b), nome: "CG1" }, caso.opcoes);
+    const abas = montarRelatorioConciliacao(r, {
+      origemA: origem("a"),
+      origemB: origem("b"),
+      impressao: await impressaoResultado(r),
+      geradoEm: "h",
+    });
+    const formulas = JSON.stringify(abas[0]!.linhas);
+    expect(formulas).toContain('Amostra!$A:$A,\\"Só em CG~*\\"');
+  });
+
+  it("Ambíguos não repete a descrição quando ela é comparada", async () => {
+    const r = conciliar(lado(caso.a), lado(caso.b), { ...caso.opcoes, campos: ["descricao", "localizacao"] });
+    const abas = montarRelatorioConciliacao(r, {
+      origemA: origem("a"),
+      origemB: origem("b"),
+      impressao: await impressaoResultado(r),
+      geradoEm: "h",
+    });
+    const cab = abas.find((a) => a.nome === "Ambíguos")!.cabecalho;
+    expect(cab.filter((c) => c === "Descrição")).toHaveLength(1);
   });
 
   it("mostra o patrimônio como está em cada planilha", async () => {

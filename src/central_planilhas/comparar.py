@@ -113,7 +113,7 @@ SINONIMOS: dict[str, list[str]] = {
     ],
     "situacao": ["Conservação do Objeto", "Estado", "Situação", "Estado de conservação"],
 }
-LINHAS_PROCURA_CABECALHO = 30
+LINHAS_PROCURA_CABECALHO = 50  # como no leitor do site
 
 
 class ErroComparacao(ValueError):
@@ -150,16 +150,21 @@ def _sem_erro(texto: str) -> str:
     return "" if texto.startswith("#ERROR_") or ERRO_PLANILHA.fullmatch(texto) else texto
 
 
+DATA_MEIA_NOITE = re.compile(r"^(\d{4}-\d{2}-\d{2}) 00:00:00$")
+
+
 def _texto_celula(valor: object) -> str:
     if valor is None:
         return ""
+    if isinstance(valor, bool):  # como no site
+        return "VERDADEIRO" if valor else "FALSO"
     if isinstance(valor, float) and valor.is_integer():
         valor = int(valor)
     elif isinstance(valor, datetime):
         valor = valor.date().isoformat() if valor.time() == datetime.min.time() else valor
     elif isinstance(valor, date):
         valor = valor.isoformat()
-    return _sem_erro(limpar(valor))
+    return DATA_MEIA_NOITE.sub(r"\1", _sem_erro(limpar(valor)))
 
 
 TAINACAN_SUFIXO = re.compile(r"^[a-z_]+$")
@@ -245,6 +250,8 @@ def _ler_linhas(
             texto = bruto.decode("cp1252")
         # O delimitador é o mais frequente na primeira linha (o cabeçalho), não no arquivo todo:
         # descrições com muitas vírgulas não enganam a escolha.
+        # Como no site: \r isolado ou \r\n viram quebra de linha antes de ler o CSV.
+        texto = texto.replace("\r\n", "\n").replace("\r", "\n")
         primeira = next((linha for linha in texto.splitlines() if linha.strip()), "")
         delimitador = max(";,\t", key=primeira.count)
         leitor = csv.reader(io.StringIO(texto, newline=""), delimiter=delimitador)
@@ -253,7 +260,7 @@ def _ler_linhas(
             # Linha física onde o registro começa (quebras dentro de aspas ocupam várias).
             numeros.append(anterior + 1)
             anterior = leitor.line_num
-            linhas.append([_sem_erro(limpar(c)) for c in linha])
+            linhas.append([_texto_celula(c) for c in linha])
         return [(caminho.stem, linhas, numeros)]
     if caminho.suffix.lower() not in {".xlsx", ".xlsm"}:
         raise ErroComparacao(f"{caminho.name}: formato não suportado (use .xlsx, .xlsm ou .csv).")
@@ -376,7 +383,7 @@ STATUS = (
     "so_a",
     "so_b",
 )
-ESTRATOS = ("divergente", "sugestao", "igual", "so_a", "so_b")
+ESTRATOS = ("divergente", "sugestao", "incompleto", "equivalente", "igual", "so_a", "so_b")
 DIGITOS = re.compile(r"[0-9]+")
 
 
@@ -490,7 +497,7 @@ def indexar_regras(conjunto: dict | None) -> dict[tuple[str, str, str], str]:
 
 
 LIGACOES = frozenset({"de", "da", "do", "das", "dos", "e"})
-SIGLA = re.compile(r"[a-z]{1,6}")
+SIGLA = re.compile(r"[a-z]{2,6}")  # uma letra isolada não é sigla
 
 
 def _eh_sigla(sigla: str, extenso: str) -> bool:
@@ -545,8 +552,6 @@ def _status_do_par(celulas: list[Celula]) -> str:
 
 
 def _estrato(status: str) -> str | None:
-    if status in ("igual", "equivalente"):
-        return "igual"
     return status if status in ESTRATOS else None
 
 
@@ -924,19 +929,55 @@ def rotulo_estrato(e: str, a: str, b: str) -> str:
     return {
         "divergente": "Divergente",
         "sugestao": "Sugestão",
-        "igual": "Igual ou equivalente",
+        "incompleto": "Incompleto",
+        "equivalente": "Equivalente",
+        "igual": "Igual",
         "so_a": f"Só em {a}",
         "so_b": f"Só em {b}",
     }[e]
 
 
+def _corte_utf16(texto: str, limite: int) -> str:
+    """Corta em `limite` unidades UTF-16 (a conta do Excel) sem partir caractere."""
+    saida, tamanho = [], 0
+    for ch in texto:
+        t = 2 if ord(ch) > 0xFFFF else 1
+        if tamanho + t > limite:
+            break
+        saida.append(ch)
+        tamanho += t
+    return "".join(saida)
+
+
+def criterio_literal(texto: str) -> str:
+    """Texto literal num critério de COUNTIF: escapa curingas (~ * ?) e aspas."""
+    return re.sub(r"[~*?]", lambda m: "~" + m.group(0), texto).replace('"', '""')
+
+
+def formula_revocacao(contagem: dict[str, int], acerto) -> str:
+    """Revocação: só entram os estratos com bens, para um estrato vazio não anular a conta."""
+    n_div = contagem["divergente"]
+    encontrados = f"({n_div}*{acerto('divergente')})" if n_div > 0 else "0"
+    perdidos = [
+        f"({contagem[e]}*(1-{acerto(e)}))"
+        for e in ("sugestao", "incompleto", "equivalente", "igual")
+        if contagem[e] > 0
+    ]
+    return f'IFERROR({encontrados}/({"+".join([encontrados, *perdidos])}),"")'
+
+
 def nome_aba_valido(nome: str, usados: set[str]) -> str:
-    """O Excel não aceita []:*?/\\ no nome da aba e corta em 31 caracteres."""
-    base = (re.sub(r"[\[\]:*?/\\]", "-", nome).strip() or "Aba")[:31]
+    """O Excel não aceita []:*?/\\ nem apóstrofo nas pontas, e corta em 31 unidades UTF-16."""
+
+    def sem_apostrofo(t: str) -> str:
+        return t.strip("'").strip()
+
+    limpo = sem_apostrofo(re.sub(r"[\[\]:*?/\\]", "-", nome).strip()) or "Aba"
+    base = sem_apostrofo(_corte_utf16(limpo, 31)) or "Aba"
     candidato, n = base, 2
     while candidato.lower() in usados:
         sufixo = f" ({n})"
-        candidato, n = base[: 31 - len(sufixo)] + sufixo, n + 1
+        candidato, n = _corte_utf16(base, 31 - len(sufixo)) + sufixo, n + 1
     usados.add(candidato.lower())
     return candidato
 
@@ -1098,10 +1139,14 @@ def montar_relatorio(r: Resultado, origens: dict[str, dict], impressao: str, ger
     )
 
     reps = {(x.lado, x.busca): x for x in r.repeticoes}
+    # A descrição já tem coluna própria: não repetir quando ela também é comparada.
+    sem_descricao = [c for c in campos if c != "descricao"]
     ambiguos = Aba(
         "Ambíguos",
-        ["Patrimônio", "Planilha", "Linha", "Descrição"] + [ROTULOS[c] for c in campos] + ["Tipo"],
-        larguras=[16, 10, 9, 50] + [28] * len(campos) + [22],
+        ["Patrimônio", "Planilha", "Linha", "Descrição"]
+        + [ROTULOS[c] for c in sem_descricao]
+        + ["Tipo"],
+        larguras=[16, 10, 9, 50] + [28] * len(sem_descricao) + [22],
         filtro=True,
     )
     for ln in por("ambiguo"):
@@ -1115,7 +1160,7 @@ def montar_relatorio(r: Resultado, origens: dict[str, dict], impressao: str, ger
                 )
                 ambiguos.linhas.append(
                     [o.patrimonio, nome, Numero(o.linha), o.campos.get("descricao", "")]
-                    + [o.campos.get(c, "") for c in campos]
+                    + [o.campos.get(c, "") for c in sem_descricao]
                     + [tipo]
                 )
     em_ambas = {ln.busca for ln in r.linhas if ln.item_a and ln.item_b}
@@ -1218,8 +1263,9 @@ def montar_relatorio(r: Resultado, origens: dict[str, dict], impressao: str, ger
                 [
                     m.nome,
                     Formula(f'IF(D{n}=0,"",C{n}/D{n})', "0.0%"),
-                    # "Analisar" é decisão pendente: não confirma a divergência.
-                    Formula(f'COUNTIF({faixa},"?*")-COUNTIF({faixa},"Analisar")'),
+                    # Só "Corrigir ..." confirma a divergência; "Analisar" está pendente e
+                    # "Equivalente (propor regra)" a nega.
+                    Formula(f'COUNTIF({faixa},"Corrigir*")'),
                     Numero(m.denominador),
                     m.definicao,
                 ]
@@ -1229,8 +1275,9 @@ def montar_relatorio(r: Resultado, origens: dict[str, dict], impressao: str, ger
                 [
                     m.nome,
                     "não registrado",
-                    "",
+                    # O conhecido é o numerador (linhas com número); o total lido é que falta.
                     Numero(m.denominador),
+                    "não registrado",
                     f"{m.definicao} A origem não registrou as linhas sem número e VAGO.",
                 ]
             )
@@ -1249,7 +1296,7 @@ def montar_relatorio(r: Resultado, origens: dict[str, dict], impressao: str, ger
         rotulo = rotulo_estrato(e, a, b)
         n = proxima()
         linha_acerto[e] = n
-        rotulo_formula = rotulo.replace('"', '""')
+        rotulo_formula = criterio_literal(rotulo)
         criterio = f'Amostra!$A:$A,"{rotulo_formula}"'
         conf = f"Amostra!${col_conf}:${col_conf}"
         painel.linhas.append(
@@ -1260,29 +1307,21 @@ def montar_relatorio(r: Resultado, origens: dict[str, dict], impressao: str, ger
                 Formula(
                     f'COUNTIFS({criterio},{conf},"Correto")+COUNTIFS({criterio},{conf},"Incorreto")'
                 ),
-                "Proporção marcada como Correto entre os itens conferidos do estrato "
-                "(aba Amostra). Para divergentes, é a precisão estimada.",
+                "Proporção marcada Correto entre os itens conferidos do estrato (aba Amostra). "
+                "Correto = a situação atribuída está certa. Para divergentes, é a precisão "
+                "estimada.",
             ]
         )
-    n_div = r.contagem["divergente"]
-    n_ig = r.contagem["igual"] + r.contagem["equivalente"]
-    n_sug = r.contagem["sugestao"]
-    p_div, p_ig = f"B{linha_acerto['divergente']}", f"B{linha_acerto['igual']}"
-    p_sug = f"B{linha_acerto['sugestao']}"
     painel.linhas.append(
         [
             "Revocação estimada das divergências",
-            Formula(
-                f"IFERROR(({n_div}*{p_div})/(({n_div}*{p_div})+({n_ig}*(1-{p_ig}))"
-                f'+({n_sug}*(1-{p_sug}))),"")',
-                "0.0%",
-            ),
+            Formula(formula_revocacao(r.contagem, lambda e: f"B{linha_acerto[e]}"), "0.0%"),
             "",
             "",
             "Divergências reais encontradas sobre as reais estimadas: (divergentes × precisão) ÷ "
-            "(divergentes × precisão + iguais × taxa de erro dos iguais + sugestões × taxa de erro "
-            "das sugestões). Uma sugestão marcada Incorreto é divergência real não detectada. "
-            "Exige conferir as três amostras.",
+            "(divergentes × precisão + Σ estrato × taxa de erro), somando sugestões, incompletos, "
+            "equivalentes e iguais. Um item desses estratos marcado Incorreto é divergência real "
+            "não detectada. Estratos vazios ficam fora da conta.",
         ]
     )
     painel.linhas.append(
@@ -1386,8 +1425,16 @@ def montar_relatorio(r: Resultado, origens: dict[str, dict], impressao: str, ger
     )
     item(
         "Ressalva",
-        "A amostra estima a precisão por estrato; a revocação é aproximada e "
-        "depende de conferir também os iguais e os não correspondidos.",
+        "A amostra estima a precisão por estrato; a revocação é aproximada e depende de "
+        "conferir os divergentes e os estratos sem divergência (sugestões, incompletos, "
+        "equivalentes e iguais). Os não correspondidos (Só em …) medem a qualidade do cruzamento "
+        "pelo número, não entram na revocação.",
+    )
+    item(
+        "Conferência",
+        "Na aba Amostra, Correto = a situação atribuída está certa (para sugestão: é mesmo a "
+        "mesma informação); Incorreto = está errada (para sugestão, igual ou equivalente: é "
+        "divergência real).",
     )
 
     return [
@@ -1623,8 +1670,8 @@ def executar(args: argparse.Namespace) -> int:
     print(
         f"Nas duas: {resultado.totais['em_ambas']}. Divergentes: {k['divergente']}. "
         f"Sugestões: {k['sugestao']}. Ambíguos: {k['ambiguo']}. Incompletos: {k['incompleto']}. "
-        f"Iguais: {k['igual'] + k['equivalente']}. Só na {a.nome}: {k['so_a']}. "
-        f"Só na {b.nome}: {k['so_b']}."
+        f"Iguais: {k['igual'] + k['equivalente']}. Só em {a.nome}: {k['so_a']}. "
+        f"Só em {b.nome}: {k['so_b']}."
     )
     falhas = [d for d, _, _, ok in resultado.verificacoes if not ok]
     if falhas:

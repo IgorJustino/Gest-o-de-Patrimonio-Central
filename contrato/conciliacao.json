@@ -549,12 +549,20 @@
             "14"
           ],
           [
+            "incompleto",
+            "6"
+          ],
+          [
+            "equivalente",
+            "7"
+          ],
+          [
             "igual",
             "1"
           ],
           [
             "igual",
-            "7"
+            "2"
           ],
           [
             "so_a",
@@ -577,7 +585,7 @@
         "abas": [
           [
             "Painel",
-            53
+            55
           ],
           [
             "Divergências",
@@ -613,11 +621,11 @@
           ],
           [
             "Amostra",
-            9
+            11
           ],
           [
             "Metodologia",
-            50
+            51
           ]
         ]
       }

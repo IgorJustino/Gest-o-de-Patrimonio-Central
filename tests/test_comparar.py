@@ -325,18 +325,54 @@ def test_mesma_entrada_mesma_impressao_e_regra_muda_o_resultado(planilhas, tmp_p
     impressoes = [ln for ln in capsys.readouterr().out.splitlines() if "Impressão" in ln]
     assert len(impressoes) == 2 and impressoes[0] == impressoes[1]
 
-    regras = tmp_path / "eq.json"
-    regras.write_text(
-        json.dumps(
-            {
-                "versao": "t1",
-                "regras": [{"id": "EQ1", "campo": "localizacao", "valores": ["Sala 2", "Sala 3"]}],
-            }
-        ),
-        encoding="utf-8",
+
+def test_regra_aprovada_muda_a_classe_e_sem_aprovacao_nao(tmp_path, capsys):
+    a = _planilha(tmp_path / "a.xlsx", [["Patrimônio", "Unidade"], ["1", "SG"], ["2", "X"]])
+    b = _planilha(
+        tmp_path / "b.xlsx", [["Patrimônio", "Unidade"], ["1", "Secretaria Geral"], ["2", "X"]]
     )
-    assert cmp.main(args + ["--equivalencias", str(regras)]) == 0
-    assert capsys.readouterr().out.splitlines()[-2] != impressoes[0]
+    args = [str(a), str(b), "-o", str(tmp_path / "s.xlsx"), "--campos", "unidade"]
+    regra = {"id": "EQ1", "campo": "unidade", "valores": ["SG", "Secretaria Geral"]}
+
+    def rodar(r: dict) -> str:
+        arquivo = tmp_path / "eq.json"
+        arquivo.write_text(json.dumps({"versao": "t1", "regras": [r]}), encoding="utf-8")
+        assert cmp.main(args + ["--equivalencias", str(arquivo)]) == 0
+        return capsys.readouterr().out
+
+    sem = rodar(regra)
+    assert "Sugestões: 1" in sem  # sem aprovação registrada: continua sugestão (sigla)
+    com = rodar({**regra, "aprovadaPor": "Chefia", "aprovadaEm": "2026-12-19"})
+    assert "Sugestões: 0" in com and "Iguais: 2" in com  # 1 equivalente + 1 igual
+    impressao = [ln for ln in com.splitlines() if "Impressão" in ln]
+    assert impressao and impressao[0] not in sem
+
+
+def test_letra_isolada_nao_e_sigla():
+    assert cmp.classificar_celula("localizacao", "A", "Almoxarifado", {}).classe == "diverge"
+    assert cmp.classificar_celula("unidade", "SG", "Secretaria Geral", {}).classe == "sugestao"
+
+
+def test_decisao_equivalente_nao_confirma_divergencia_e_nome_de_aba(planilhas, tmp_path):
+    saida = tmp_path / "r.xlsx"
+    assert (
+        cmp.main([str(planilhas[0]), str(planilhas[1]), "-o", str(saida), "--nome-a", "CGPH'"]) == 0
+    )
+    livro = load_workbook(saida)
+    assert "Só em CGPH" in livro.sheetnames
+    formulas = [c.value for ln in livro["Painel"].iter_rows() for c in ln if c.data_type == "f"]
+    assert any('"Corrigir*"' in f for f in formulas)
+    assert cmp.nome_aba_valido("A" * 29 + "𐐀𐐀", set()) == "A" * 29 + "𐐀"
+
+
+def test_booleano_e_data_texto_como_no_site(tmp_path):
+    arquivo = _planilha(
+        tmp_path / "b.xlsx",
+        [["Patrimônio", "Situação", "Localização"], ["1", True, "2025-05-10 00:00:00"]],
+    )
+    item = cmp.ler_planilha(arquivo, "A").itens["1"]
+    assert item.campos["situacao"] == "VERDADEIRO"
+    assert item.campos["localizacao"] == "2025-05-10"
 
 
 def test_erro_do_excel_e_vazio_como_no_site(tmp_path):

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  classificarCelula,
   conciliar,
   impressaoResultado,
   VERSAO_REGRAS,
@@ -64,4 +65,9 @@ describe("contrato de conciliação", () => {
       expect(await impressaoResultado(r)).toBe(e.impressao);
     });
   }
+
+  it("letra isolada não é sigla; sigla de duas letras é sugestão", () => {
+    expect(classificarCelula("localizacao", "A", "Almoxarifado", new Map()).classe).toBe("diverge");
+    expect(classificarCelula("unidade", "SG", "Secretaria Geral", new Map()).classe).toBe("sugestao");
+  });
 });

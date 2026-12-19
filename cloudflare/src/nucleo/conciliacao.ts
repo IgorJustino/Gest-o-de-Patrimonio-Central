@@ -139,8 +139,16 @@ export interface LinhaConciliacao {
   repeticaoB: TipoRepeticao | null;
 }
 
-export type Estrato = "divergente" | "sugestao" | "igual" | "so_a" | "so_b";
-export const ESTRATOS: readonly Estrato[] = ["divergente", "sugestao", "igual", "so_a", "so_b"];
+export type Estrato = "divergente" | "sugestao" | "incompleto" | "equivalente" | "igual" | "so_a" | "so_b";
+export const ESTRATOS: readonly Estrato[] = [
+  "divergente",
+  "sugestao",
+  "incompleto",
+  "equivalente",
+  "igual",
+  "so_a",
+  "so_b",
+];
 
 export interface ItemAmostra {
   estrato: Estrato;
@@ -282,7 +290,8 @@ const LIGACOES = new Set(["de", "da", "do", "das", "dos", "e"]);
 
 /** "sg" é sigla de "secretaria geral": uma palavra só de letras igual às iniciais do outro. */
 function ehSigla(sigla: string, extenso: string): boolean {
-  if (!/^[a-z]{1,6}$/.test(sigla)) return false;
+  // Ao menos 2 letras: uma letra isolada ("A") não é sigla de nada.
+  if (!/^[a-z]{2,6}$/.test(sigla)) return false;
   const palavras = extenso.split(" ").filter((p) => p && !LIGACOES.has(p));
   return palavras.length === sigla.length && palavras.map((p) => p[0]).join("") === sigla;
 }
@@ -349,16 +358,10 @@ function statusDoPar(celulas: CelulaConciliacao[]): StatusConciliacao {
 
 function estratoDe(status: StatusConciliacao): Estrato | null {
   switch (status) {
-    case "divergente":
-    case "sugestao":
-    case "so_a":
-    case "so_b":
-      return status;
-    case "igual":
-    case "equivalente":
-      return "igual";
-    default:
+    case "ambiguo":
       return null;
+    default:
+      return status;
   }
 }
 

@@ -36,11 +36,11 @@ O mesmo relatório de conciliação do site, descrito em [9.3. Conciliação de 
 |---|---|
 | Painel | Indicadores (cobertura, unicidade, completude, ambiguidade, equivalência, sugestões, precisão e revocação pela amostra), situação dos bens, classes por campo e verificações dos totais. |
 | Divergências | Bens com diferença que nenhuma regra explica, com colunas para registrar a decisão. |
-| Sugestões | Diferenças que parecem a mesma informação (espaços, ordem, valor contido no outro, sigla). Precisam de validação. |
+| Sugestões | Diferenças que parecem a mesma informação (espaços, ordem, valor contido no outro, sigla de 2 a 6 letras). Precisam de validação. |
 | Incompletos | Sem divergência, mas com campo vazio. |
 | Ambíguos e Repetições | Números repetidos, separados em idênticos e conflitantes. |
 | Iguais | Bens iguais ou equivalentes. |
-| Só na CGPH, Só na CPAT | Bens sem correspondente na outra planilha. |
+| Só em CGPH, Só em CPAT | Bens sem correspondente na outra planilha. |
 | Amostra | Itens sorteados para conferir à mão (Correto ou Incorreto). |
 | Metodologia | Arquivos com SHA-256, colunas usadas, versão das regras, definições e ressalvas. |
 

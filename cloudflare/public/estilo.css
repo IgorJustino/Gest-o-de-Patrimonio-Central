@@ -2233,3 +2233,9 @@ td.num-patrimonio {
 .mudanca-seta {
   color: var(--suave);
 }
+
+.cmp-relatorio {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0.75rem;
+}

@@ -3,6 +3,9 @@
 Para o computador do trabalho, onde não é possível instalar Python. O Claude web (claude.ai)
 executa o programa no próprio ambiente de código e devolve o Excel de divergências.
 
+> **Mais simples**: se as duas planilhas já estão publicadas no site, abra **Comparar planilhas**
+> e clique em **Baixar relatório completo (Excel)**. O arquivo sai com as mesmas abas.
+
 > **Antes de usar com dados reais**: confirme com a chefia se as planilhas podem ser enviadas
 > ao Claude web, porque os arquivos saem da rede interna.
 

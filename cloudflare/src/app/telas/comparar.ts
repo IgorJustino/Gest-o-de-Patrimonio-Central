@@ -5,7 +5,8 @@ import {
   type LinhaComparacao,
   type StatusLinha,
 } from "../../nucleo/comparacao.js";
-import { gerarXlsx } from "../../nucleo/exportacao.js";
+import { gerarXlsx, gerarXlsxAbas } from "../../nucleo/exportacao.js";
+import { montarRelatorioComparacao } from "../../nucleo/relatorio-comparacao.js";
 import { semAcento } from "../../nucleo/normalizacao.js";
 import { CAMPOS, type CampoComparavel } from "../../tipos.js";
 import {
@@ -217,7 +218,10 @@ async function baixarXlsx(
   linhas: unknown[][],
   coresFundo: Array<Array<string | undefined>>,
 ): Promise<void> {
-  const blob = await gerarXlsx(cabecalho, linhas, { coresFundo });
+  baixarBlob(nomeArquivo, await gerarXlsx(cabecalho, linhas, { coresFundo }));
+}
+
+function baixarBlob(nomeArquivo: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   try {
     const link = document.createElement("a");
@@ -554,11 +558,37 @@ export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): vo
       btnVerSoB,
     );
 
+    const btnRelatorio = el("button", {
+      classe: "compacto",
+      texto: "Baixar relatório completo (Excel)",
+      attrs: {
+        type: "button",
+        title: "Resumo, divergências e os itens que só estão em cada planilha, em abas separadas",
+      },
+    });
+    btnRelatorio.addEventListener("click", async () => {
+      btnRelatorio.disabled = true;
+      btnRelatorio.textContent = "Gerando relatório...";
+      try {
+        const abas = montarRelatorioComparacao(comp, {
+          nomeA: siglaA,
+          nomeB: siglaB,
+          campos: camposAtuais,
+          geradoEm: new Date().toLocaleString("pt-BR"),
+        });
+        baixarBlob(`divergencias-${a}-${b}.xlsx`, await gerarXlsxAbas(abas));
+      } finally {
+        btnRelatorio.disabled = false;
+        btnRelatorio.textContent = "Baixar relatório completo (Excel)";
+      }
+    });
+
     const secaoResumo = el(
       "section",
       { classe: "cmp-resumo", attrs: { "aria-label": "Resumo" } },
       faixaResumo,
       el("div", { classe: "cmp-barra-bloco" }, barra, fraseSoB),
+      el("div", { classe: "cmp-relatorio" }, btnRelatorio),
     );
     areaResultado.appendChild(secaoResumo);
 

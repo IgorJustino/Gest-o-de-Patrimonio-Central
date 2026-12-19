@@ -91,11 +91,13 @@ const COR_CABECALHO = "#1f4e8c";
 export function nomesAbasValidos(nomes: string[]): string[] {
   const usados = new Set<string>();
   return nomes.map((nome) => {
-    const base = (nome.replace(/[[\]:*?/\\]/g, "-").trim() || "Aba").slice(0, 31);
+    // Corta por caractere (ponto de código), nunca no meio de um par substituto.
+    const corte = (t: string, n: number) => Array.from(t).slice(0, n).join("");
+    const base = corte(nome.replace(/[[\]:*?/\\]/g, "-").trim() || "Aba", 31);
     let candidato = base;
     for (let n = 2; usados.has(candidato.toLowerCase()); n++) {
       const sufixo = ` (${n})`;
-      candidato = base.slice(0, 31 - sufixo.length) + sufixo;
+      candidato = corte(base, 31 - sufixo.length) + sufixo;
     }
     usados.add(candidato.toLowerCase());
     return candidato;
@@ -141,7 +143,10 @@ function acrescentarExtras(bytes: Uint8Array, abas: AbaXlsx[], nomes: string[]):
         `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${escaparXml(nomes[i]!.replace(/'/g, "''"))}'!${absoluto}</definedName>`,
       );
     }
-    const listas = (aba.listas ?? []).filter((l) => l.opcoes.length > 0);
+    // O Excel limita a lista de opções a 255 caracteres; acima disso a lista é omitida.
+    const listas = (aba.listas ?? []).filter(
+      (l) => l.opcoes.length > 0 && l.opcoes.map((o) => o.replace(/[",]/g, " ")).join(",").length <= 255,
+    );
     if (listas.length > 0) {
       extra += `<dataValidations count="${listas.length}">`;
       for (const l of listas) {

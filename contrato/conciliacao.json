@@ -21,7 +21,18 @@
               "valores": [
                 "DPH",
                 "Divisão do Patrimônio Histórico"
-              ]
+              ],
+              "aprovadaPor": "Responsável pelo acervo",
+              "aprovadaEm": "2026-12-19"
+            },
+            {
+              "id": "EQ2",
+              "campo": "unidade",
+              "valores": [
+                "SG",
+                "Secretaria-Geral"
+              ],
+              "descricao": "sem aprovação registrada: deve ser ignorada"
             }
           ]
         }
@@ -562,7 +573,7 @@
             "12"
           ]
         ],
-        "impressao": "db64a4cc4d1a88222302653c0072c7547c6b86829ed842c06b13c43f6f548712",
+        "impressao": "88bfe0a25ca055a2e178d6e41eb7b4e659d9a4f9a739ae11c69cc6eacaf61a66",
         "abas": [
           [
             "Painel",

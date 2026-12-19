@@ -68,8 +68,13 @@ describe("relatório de conciliação", () => {
     expect(div).toContain(`sqref="${colDecisao}2:${colDecisao}2"`);
     expect(div).not.toContain("tabSelected");
     const painel = strFromU8(zip["xl/worksheets/sheet1.xml"]!);
-    expect(painel).toContain(`<f>COUNTIF('Divergências'!${colDecisao}2:${colDecisao}2,"?*")</f>`);
-    expect(painel).toMatch(/<f>IFERROR\(\(1\*B\d+\)/);
+    const faixa = `'Divergências'!${colDecisao}2:${colDecisao}2`;
+    // "Analisar" não confirma divergência.
+    expect(painel).toContain(`<f>COUNTIF(${faixa},"?*")-COUNTIF(${faixa},"Analisar")</f>`);
+    // A revocação inclui as sugestões (falsos negativos possíveis), não só os iguais.
+    expect(painel).toMatch(/<f>IFERROR\(\(1\*B\d+\)\/\(\(1\*B\d+\)\+\(4\*\(1-B\d+\)\)\+\(4\*\(1-B\d+\)\)\),""\)<\/f>/);
+    // O acerto conta só Correto e Incorreto, não qualquer texto.
+    expect(painel).toContain(',"Correto")+COUNTIFS(');
     expect(strFromU8(zip["xl/workbook.xml"]!)).toContain("_xlnm._FilterDatabase");
   });
 
@@ -81,5 +86,39 @@ describe("relatório de conciliação", () => {
       "x".repeat(31),
     ]);
     expect([letraColuna(0), letraColuna(25), letraColuna(26), letraColuna(701)]).toEqual(["A", "Z", "AA", "ZZ"]);
+  });
+
+  it("corta o nome da aba sem partir caractere e omite lista acima de 255", async () => {
+    const [nome] = nomesAbasValidos(["A".repeat(30) + "𐐀𐐀"]);
+    expect(Array.from(nome!)).toHaveLength(31);
+    expect(nome!.endsWith("𐐀")).toBe(true);
+    const longa = Array.from({ length: 30 }, (_, i) => `Opção número ${i}`);
+    const zip = unzipSync(
+      new Uint8Array(
+        await (
+          await gerarXlsxAbas([{ nome: "X", cabecalho: ["a"], linhas: [["1"]], listas: [{ coluna: 0, opcoes: longa }] }])
+        ).arrayBuffer(),
+      ),
+    );
+    expect(strFromU8(zip["xl/worksheets/sheet1.xml"]!)).not.toContain("dataValidation");
+  });
+
+  it("cobertura sem registro das linhas ignoradas fica não registrada", async () => {
+    const r = conciliar({ ...lado(caso.a), ignoradasConhecidas: false }, lado(caso.b), caso.opcoes);
+    expect(r.metricas.find((m) => m.id === "cobertura_a")!.numerador).toBeNull();
+    const abas = montarRelatorioConciliacao(r, {
+      origemA: origem("a"),
+      origemB: origem("b"),
+      impressao: await impressaoResultado(r),
+      geradoEm: "h",
+    });
+    expect(abas[0]!.linhas.find((l) => String(l[0]).startsWith("Cobertura (CGPH)"))![1]).toBe("não registrado");
+  });
+
+  it("mostra o patrimônio como está em cada planilha", async () => {
+    const { abas } = await montar();
+    const iguais = abas.find((a) => a.nome === "Iguais")!;
+    expect(iguais.cabecalho.slice(0, 2)).toEqual(["Patrimônio (CGPH)", "Patrimônio (CPAT)"]);
+    expect(iguais.linhas.find((l) => l[0] === "1")!.slice(0, 2)).toEqual(["1", "001"]);
   });
 });

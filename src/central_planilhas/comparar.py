@@ -142,6 +142,14 @@ class Planilha:
     ocorrencias: list[Item] = field(default_factory=list)  # todas as linhas com número
 
 
+# Erros de fórmula (como texto ou como célula de erro) são vazios, como no leitor do site.
+ERRO_PLANILHA = re.compile(r"#(N/A|REF!|VALUE!|DIV/0!|NAME\?|NUM!|NULL!|GETTING_DATA|SPILL!|CALC!)")
+
+
+def _sem_erro(texto: str) -> str:
+    return "" if texto.startswith("#ERROR_") or ERRO_PLANILHA.fullmatch(texto) else texto
+
+
 def _texto_celula(valor: object) -> str:
     if valor is None:
         return ""
@@ -151,7 +159,7 @@ def _texto_celula(valor: object) -> str:
         valor = valor.date().isoformat() if valor.time() == datetime.min.time() else valor
     elif isinstance(valor, date):
         valor = valor.isoformat()
-    return limpar(valor)
+    return _sem_erro(limpar(valor))
 
 
 TAINACAN_SUFIXO = re.compile(r"^[a-z_]+$")
@@ -225,8 +233,10 @@ def _mapear(cabecalho: list[str], escolhidas: dict[str, str]) -> dict[str, int]:
     return mapa
 
 
-def _ler_linhas(caminho: Path, aba: str | None) -> list[tuple[str, list[list[str]]]]:
-    """Lê as abas como listas de textos (CSV vira uma aba só)."""
+def _ler_linhas(
+    caminho: Path, aba: str | None
+) -> list[tuple[str, list[list[str]], list[int] | None]]:
+    """Lê as abas como listas de textos (CSV vira uma aba só, com o número de linha física)."""
     if caminho.suffix.lower() == ".csv":
         bruto = caminho.read_bytes()
         try:
@@ -238,8 +248,13 @@ def _ler_linhas(caminho: Path, aba: str | None) -> list[tuple[str, list[list[str
         primeira = next((linha for linha in texto.splitlines() if linha.strip()), "")
         delimitador = max(";,\t", key=primeira.count)
         leitor = csv.reader(io.StringIO(texto, newline=""), delimiter=delimitador)
-        linhas = [[limpar(c) for c in linha] for linha in leitor]
-        return [(caminho.stem, linhas)]
+        linhas, numeros, anterior = [], [], 0
+        for linha in leitor:
+            # Linha física onde o registro começa (quebras dentro de aspas ocupam várias).
+            numeros.append(anterior + 1)
+            anterior = leitor.line_num
+            linhas.append([_sem_erro(limpar(c)) for c in linha])
+        return [(caminho.stem, linhas, numeros)]
     if caminho.suffix.lower() not in {".xlsx", ".xlsm"}:
         raise ErroComparacao(f"{caminho.name}: formato não suportado (use .xlsx, .xlsm ou .csv).")
     try:
@@ -263,6 +278,7 @@ def _ler_linhas(caminho: Path, aba: str | None) -> list[tuple[str, list[list[str
                     ["" if c.data_type == "e" else _texto_celula(c.value) for c in linha]
                     for linha in livro[nome].iter_rows()
                 ],
+                None,
             )
             for nome in nomes
         ]
@@ -279,12 +295,12 @@ def ler_planilha(
 ) -> Planilha:
     """Lê a planilha, acha a aba e a linha do cabeçalho e indexa os itens pelo número."""
     escolhidas = colunas or {}
-    melhor: tuple[int, str, int, list[list[str]], dict[str, int]] | None = None
-    for nome_aba, linhas in _ler_linhas(caminho, aba):
+    melhor = None
+    for nome_aba, linhas, numeros in _ler_linhas(caminho, aba):
         for indice, linha in enumerate(linhas[:LINHAS_PROCURA_CABECALHO]):
             mapa = _mapear(_cabecalho(linha), escolhidas)
             if "patrimonio" in mapa and (melhor is None or len(mapa) > melhor[0]):
-                melhor = (len(mapa), nome_aba, indice, linhas, mapa)
+                melhor = (len(mapa), nome_aba, indice, linhas, mapa, numeros)
     if melhor is None:
         nomes = " | ".join(
             [escolhidas["patrimonio"]] if "patrimonio" in escolhidas else SINONIMOS["patrimonio"]
@@ -293,17 +309,19 @@ def ler_planilha(
             f"{caminho.name}: não achei a coluna do número de patrimônio ({nomes}) nas "
             f"{LINHAS_PROCURA_CABECALHO} primeiras linhas. Use --colunas-a/--colunas-b."
         )
-    _, nome_aba, indice, linhas, mapa = melhor
+    _, nome_aba, indice, linhas, mapa, numeros = melhor
+    if numeros is None:
+        numeros = list(range(1, len(linhas) + 1))
     cabecalho = _cabecalho(linhas[indice])
     planilha = Planilha(
         nome=nome,
         arquivo=caminho.name,
         aba=nome_aba,
-        linha_cabecalho=indice + 1,
+        linha_cabecalho=numeros[indice],
         colunas={campo: cabecalho[i] for campo, i in mapa.items()},
     )
     primeira: dict[str, int] = {}
-    for numero_linha, linha in enumerate(linhas[indice + 1 :], start=indice + 2):
+    for numero_linha, linha in zip(numeros[indice + 1 :], linhas[indice + 1 :], strict=True):
         if not any(linha):
             continue
         planilha.total_linhas += 1
@@ -368,6 +386,8 @@ class Lado:
     itens: list[Item]  # todas as linhas com número, inclusive repetidas, na ordem da planilha
     sem_numero: int = 0
     vagos: int = 0
+    # False quando a origem não registrou as linhas sem número e VAGO (cobertura desconhecida).
+    ignoradas_conhecidas: bool = True
 
 
 @dataclass
@@ -458,6 +478,11 @@ def _chave_regra(campo: str, x: str, y: str) -> tuple[str, str, str]:
 def indexar_regras(conjunto: dict | None) -> dict[tuple[str, str, str], str]:
     regras: dict[tuple[str, str, str], str] = {}
     for regra in (conjunto or {}).get("regras", []):
+        # Só vale regra com aprovação registrada (quem e quando).
+        if not str(regra.get("aprovadaPor") or "").strip():
+            continue
+        if not str(regra.get("aprovadaEm") or "").strip():
+            continue
         x, y = (sem_acento(v) for v in regra["valores"])
         if x and y and x != y:
             regras[_chave_regra(regra["campo"], x, y)] = regra["id"]
@@ -619,7 +644,13 @@ def conciliar(
         return sum(por_campo[c][k] for c in campos for k in classes)
 
     def preenchidos(grupos: dict[str, list[Item]]) -> int:
-        return sum(1 for g in grupos.values() for c in campos if sem_acento(g[0].campos.get(c, "")))
+        # Campo preenchido em alguma ocorrência: não depende da ordem das linhas repetidas.
+        return sum(
+            1
+            for g in grupos.values()
+            for c in campos
+            if any(sem_acento(o.campos.get(c, "")) for o in g)
+        )
 
     com_diferenca = soma(("equivalente", "sugestao", "diverge"))
     rastreaveis = sum(
@@ -637,14 +668,14 @@ def conciliar(
             "cobertura_a",
             f"Cobertura ({nome_a})",
             cobertura,
-            itens_a,
+            itens_a if lado_a.ignoradas_conhecidas else None,
             itens_a + lado_a.sem_numero + lado_a.vagos,
         ),
         Metrica(
             "cobertura_b",
             f"Cobertura ({nome_b})",
             cobertura,
-            itens_b,
+            itens_b if lado_b.ignoradas_conhecidas else None,
             itens_b + lado_b.sem_numero + lado_b.vagos,
         ),
         Metrica(
@@ -780,7 +811,15 @@ def conciliar(
 
     versao_eq = (equivalencias or {}).get("versao", "-")
     canonico = "\n".join(
-        [f"regras={VERSAO_REGRAS};equivalencias={versao_eq};campos={','.join(campos)}"]
+        [
+            f"regras={VERSAO_REGRAS};equivalencias={versao_eq};campos={','.join(campos)}",
+            f"totais={itens_a},{lado_a.sem_numero},{lado_a.vagos},"
+            f"{itens_b},{lado_b.sem_numero},{lado_b.vagos}",
+        ]
+        + [
+            f"rep\t{x.lado}\t{x.busca}\t{x.tipo}\t" + ",".join(str(o.linha) for o in x.ocorrencias)
+            for x in repeticoes
+        ]
         + [
             f"{ln.busca}\t{ln.status}\t"
             + ",".join(ln.celulas[c].classe if c in ln.celulas else "-" for c in campos)
@@ -958,8 +997,8 @@ def _aba_por_bem(
     decisoes: list[str] | None,
 ) -> Aba:
     a, b = r.nome_a, r.nome_b
-    cab = ["Patrimônio", "Número atípico", "Descrição"]
-    larg = [16, 10, 50]
+    cab = [f"Patrimônio ({a})", f"Patrimônio ({b})", "Número atípico", "Descrição"]
+    larg = [16, 16, 10, 50]
     for c in r.campos:
         cab += [f"{ROTULOS[c]} ({a})", f"{ROTULOS[c]} ({b})", f"Classe — {ROTULOS[c]}"]
         larg += [28, 28, 20]
@@ -977,8 +1016,13 @@ def _aba_por_bem(
         else [],
     )
     for ln in linhas:
-        valores: list[object] = [ln.patrimonio, "sim" if ln.atipico else "", _descricao(ln)]
-        cores: list[str | None] = [None, None, None]
+        valores: list[object] = [
+            ln.item_a.patrimonio if ln.item_a else "",
+            ln.item_b.patrimonio if ln.item_b else "",
+            "sim" if ln.atipico else "",
+            _descricao(ln),
+        ]
+        cores: list[str | None] = [None, None, None, None]
         for c in r.campos:
             cel = ln.celulas.get(c)
             cor = CORES.get(cel.classe) if cel else None
@@ -1070,7 +1114,7 @@ def montar_relatorio(r: Resultado, origens: dict[str, dict], impressao: str, ger
                     else "Sem repetição"
                 )
                 ambiguos.linhas.append(
-                    [ln.patrimonio, nome, Numero(o.linha), o.campos.get("descricao", "")]
+                    [o.patrimonio, nome, Numero(o.linha), o.campos.get("descricao", "")]
                     + [o.campos.get(c, "") for c in campos]
                     + [tipo]
                 )
@@ -1169,23 +1213,33 @@ def montar_relatorio(r: Resultado, origens: dict[str, dict], impressao: str, ger
     for m in r.metricas:
         if m.id == "divergencia_confirmada":
             n = proxima()
+            faixa = f"'Divergências'!{col_decisao}2:{col_decisao}{ultima_div}"
             painel.linhas.append(
                 [
                     m.nome,
                     Formula(f'IF(D{n}=0,"",C{n}/D{n})', "0.0%"),
-                    Formula(
-                        f"COUNTIF('Divergências'!{col_decisao}2:{col_decisao}{ultima_div},\"?*\")"
-                    ),
+                    # "Analisar" é decisão pendente: não confirma a divergência.
+                    Formula(f'COUNTIF({faixa},"?*")-COUNTIF({faixa},"Analisar")'),
                     Numero(m.denominador),
                     m.definicao,
+                ]
+            )
+        elif m.numerador is None:
+            painel.linhas.append(
+                [
+                    m.nome,
+                    "não registrado",
+                    "",
+                    Numero(m.denominador),
+                    f"{m.definicao} A origem não registrou as linhas sem número e VAGO.",
                 ]
             )
         else:
             painel.linhas.append(
                 [
                     m.nome,
-                    _pct(m.numerador or 0, m.denominador),
-                    Numero(m.numerador or 0),
+                    _pct(m.numerador, m.denominador),
+                    Numero(m.numerador),
                     Numero(m.denominador),
                     m.definicao,
                 ]
@@ -1195,31 +1249,40 @@ def montar_relatorio(r: Resultado, origens: dict[str, dict], impressao: str, ger
         rotulo = rotulo_estrato(e, a, b)
         n = proxima()
         linha_acerto[e] = n
-        criterio = f'Amostra!$A:$A,"{rotulo}"'
+        rotulo_formula = rotulo.replace('"', '""')
+        criterio = f'Amostra!$A:$A,"{rotulo_formula}"'
+        conf = f"Amostra!${col_conf}:${col_conf}"
         painel.linhas.append(
             [
                 f"Acerto na amostra — {rotulo}",
                 Formula(f'IF(D{n}=0,"",C{n}/D{n})', "0.0%"),
-                Formula(f'COUNTIFS({criterio},Amostra!${col_conf}:${col_conf},"Correto")'),
-                Formula(f'COUNTIFS({criterio},Amostra!${col_conf}:${col_conf},"?*")'),
+                Formula(f'COUNTIFS({criterio},{conf},"Correto")'),
+                Formula(
+                    f'COUNTIFS({criterio},{conf},"Correto")+COUNTIFS({criterio},{conf},"Incorreto")'
+                ),
                 "Proporção marcada como Correto entre os itens conferidos do estrato "
                 "(aba Amostra). Para divergentes, é a precisão estimada.",
             ]
         )
     n_div = r.contagem["divergente"]
     n_ig = r.contagem["igual"] + r.contagem["equivalente"]
+    n_sug = r.contagem["sugestao"]
     p_div, p_ig = f"B{linha_acerto['divergente']}", f"B{linha_acerto['igual']}"
+    p_sug = f"B{linha_acerto['sugestao']}"
     painel.linhas.append(
         [
             "Revocação estimada das divergências",
             Formula(
-                f'IFERROR(({n_div}*{p_div})/(({n_div}*{p_div})+({n_ig}*(1-{p_ig}))),"")', "0.0%"
+                f"IFERROR(({n_div}*{p_div})/(({n_div}*{p_div})+({n_ig}*(1-{p_ig}))"
+                f'+({n_sug}*(1-{p_sug}))),"")',
+                "0.0%",
             ),
             "",
             "",
             "Divergências reais encontradas sobre as reais estimadas: (divergentes × precisão) ÷ "
-            "(divergentes × precisão + iguais × taxa de erro dos iguais). Exige conferir as duas "
-            "amostras.",
+            "(divergentes × precisão + iguais × taxa de erro dos iguais + sugestões × taxa de erro "
+            "das sugestões). Uma sugestão marcada Incorreto é divergência real não detectada. "
+            "Exige conferir as três amostras.",
         ]
     )
     painel.linhas.append(
@@ -1390,8 +1453,11 @@ def gravar_excel(abas: list[Aba], saida: Path) -> None:
         if aba.filtro:
             planilha.auto_filter.ref = f"A1:{letra_coluna(len(aba.cabecalho) - 1)}{ultima}"
         for coluna, opcoes in aba.listas:
+            lista = ",".join(opcoes)
+            if len(lista) > 255:  # limite do Excel para a lista de opções
+                continue
             validacao = DataValidation(
-                type="list", formula1='"' + ",".join(opcoes) + '"', allow_blank=True
+                type="list", formula1=f'"{lista}"', allow_blank=True, showErrorMessage=True
             )
             letra = letra_coluna(coluna)
             validacao.add(f"{letra}2:{letra}{max(ultima, 2)}")
@@ -1500,7 +1566,9 @@ def configurar_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParse
 
 def executar(args: argparse.Namespace) -> int:
     try:
-        campos = tuple(c.strip() for c in args.campos.split(",") if c.strip())
+        campos = tuple(dict.fromkeys(c.strip() for c in args.campos.split(",") if c.strip()))
+        if args.nome_a.strip().lower() == args.nome_b.strip().lower():
+            raise ErroComparacao("--nome-a e --nome-b precisam ser diferentes.")
         invalidos = [c for c in campos if c not in CAMPOS or c == "patrimonio"]
         if invalidos:
             raise ErroComparacao(f"Campo inválido em --campos: {', '.join(invalidos)}.")
@@ -1523,7 +1591,8 @@ def executar(args: argparse.Namespace) -> int:
                 raise ErroComparacao(f"Arquivo de equivalências inválido: {erro}") from erro
         if args.amostra < 0:
             raise ErroComparacao("--amostra deve ser zero ou positivo.")
-        comparados = tuple(c for c in campos if c in a.colunas and c in b.colunas)
+        # Como no site: campo sem coluna numa planilha conta como falta de informação.
+        comparados = campos
         resultado = conciliar(
             lado_da_planilha(a),
             lado_da_planilha(b),
@@ -1545,7 +1614,7 @@ def executar(args: argparse.Namespace) -> int:
     except ErroComparacao as erro:
         print(f"Erro: {erro}", file=sys.stderr)
         return 2
-    faltando = [ROTULOS[c] for c in campos if c not in comparados]
+    faltando = [ROTULOS[c] for c in campos if c not in a.colunas or c not in b.colunas]
     k = resultado.contagem
     print(
         f"{a.nome}: {len(a.itens)} bens (aba '{a.aba}', cabeçalho na linha {a.linha_cabecalho}). "
@@ -1562,9 +1631,12 @@ def executar(args: argparse.Namespace) -> int:
         print(f"Aviso: falha na reconciliação dos totais: {'; '.join(falhas)}.")
     print(f"Impressão do resultado: {resultado.impressao}")
     if faltando:
-        print(f"Aviso: não comparado por falta de coluna: {', '.join(faltando)}.")
+        print(
+            f"Aviso: coluna ausente numa das planilhas, contada como falta de informação: "
+            f"{', '.join(faltando)}."
+        )
     print(f"Arquivo gerado: {args.saida}")
-    return 0
+    return 3 if falhas else 0
 
 
 def main(argv: list[str] | None = None) -> int:

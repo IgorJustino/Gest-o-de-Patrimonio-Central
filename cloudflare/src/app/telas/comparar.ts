@@ -232,6 +232,8 @@ function ladoDoRetrato(retrato: Retrato, nome: string): LadoConciliacao {
     itens: retrato.itens.map((i) => ({ patrimonio: i.patrimonio, busca: i.busca, campos: i.campos, linha: i.linha })),
     semNumero: ignoradas.filter((x) => x.motivo === "sem_numero").length,
     vagos: ignoradas.filter((x) => x.motivo === "vago").length,
+    // Retratos anteriores ao cadastro não registram as linhas ignoradas.
+    ignoradasConhecidas: retrato.ignoradas !== undefined,
   };
 }
 
@@ -611,7 +613,9 @@ export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): vo
         const retratoA = retratoAtual(ctx, a);
         const retratoB = retratoAtual(ctx, b);
         if (!retratoA || !retratoB) throw new Error("Planilha ainda não carregada. Recarregue a página.");
-        const resultado = conciliar(ladoDoRetrato(retratoA, siglaA), ladoDoRetrato(retratoB, siglaB), {
+        // Nomes iguais misturariam as abas e os estratos "Só em ...".
+        const [nomeA, nomeB] = siglaA === siglaB ? [`${siglaA} (A)`, `${siglaB} (B)`] : [siglaA, siglaB];
+        const resultado = conciliar(ladoDoRetrato(retratoA, nomeA), ladoDoRetrato(retratoB, nomeB), {
           campos: camposAtuais,
           equivalencias: equivalencias as ConjuntoEquivalencias,
         });

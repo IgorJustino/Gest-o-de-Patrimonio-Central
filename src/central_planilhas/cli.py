@@ -114,7 +114,9 @@ def main(argv: list[str] | None = None) -> int:
     exemplo.set_defaults(funcao=cmd_exemplo)
 
     comparar = sub.add_parser(
-        "comparar", help="concilia duas planilhas e gera o relatório de conciliação em Excel (sem banco)")
+        "comparar",
+        help="concilia duas planilhas e gera o relatório de conciliação em Excel (sem banco)",
+    )
     configurar_comparacao(comparar)
     comparar.set_defaults(funcao=executar_comparacao)
 

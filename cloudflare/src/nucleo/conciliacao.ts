@@ -38,6 +38,8 @@ export interface LadoConciliacao {
   semNumero: number;
   /** Linhas com número reservado (VAGO). */
   vagos: number;
+  /** false quando a origem não registrou as linhas sem número e VAGO (cobertura desconhecida). */
+  ignoradasConhecidas?: boolean;
 }
 
 export interface RegraEquivalencia {
@@ -205,6 +207,19 @@ export function ehDigitos(s: string): boolean {
 }
 
 /** Ordem numérica para números só com dígitos, depois os demais em ordem de texto. */
+/** Compara textos por ponto de código (como o Python), não por unidade UTF-16. */
+function compararTexto(a: string, b: string): number {
+  if (a === b) return 0;
+  const x = Array.from(a);
+  const y = Array.from(b);
+  const n = Math.min(x.length, y.length);
+  for (let i = 0; i < n; i++) {
+    const d = x[i]!.codePointAt(0)! - y[i]!.codePointAt(0)!;
+    if (d !== 0) return d;
+  }
+  return x.length - y.length;
+}
+
 export function compararBusca(a: string, b: string): number {
   const na = chaveNumerica(a);
   const nb = chaveNumerica(b);
@@ -213,10 +228,10 @@ export function compararBusca(a: string, b: string): number {
   const digB = ehDigitos(b);
   if (digA && digB) {
     if (a.length !== b.length) return a.length - b.length;
-    return a < b ? -1 : a > b ? 1 : 0;
+    return compararTexto(a, b);
   }
   if (digA !== digB) return digA ? -1 : 1;
-  return a < b ? -1 : a > b ? 1 : 0;
+  return compararTexto(a, b);
 }
 
 /** FNV-1a de 32 bits sobre os bytes UTF-8: sorteio reprodutível e igual ao do Python. */
@@ -308,12 +323,14 @@ export function classificarCelula(
 }
 
 function chaveRegra(campo: string, x: string, y: string): string {
-  return x <= y ? `${campo}\u0000${x}\u0000${y}` : `${campo}\u0000${y}\u0000${x}`;
+  return compararTexto(x, y) <= 0 ? `${campo}\u0000${x}\u0000${y}` : `${campo}\u0000${y}\u0000${x}`;
 }
 
 export function indexarRegras(conjunto: ConjuntoEquivalencias | undefined): Map<string, string> {
   const mapa = new Map<string, string>();
   for (const regra of conjunto?.regras ?? []) {
+    // Só vale regra com aprovação registrada (quem e quando).
+    if (!regra.aprovadaPor?.trim() || !regra.aprovadaEm?.trim()) continue;
     const x = semAcento(regra.valores[0]);
     const y = semAcento(regra.valores[1]);
     if (x && y && x !== y) mapa.set(chaveRegra(regra.campo, x, y), regra.id);
@@ -460,7 +477,10 @@ export function conciliar(
     campos.reduce((t, c) => t + classes.reduce((s, k) => s + porCampo[c]![k], 0), 0);
   const preenchidos = (grupos: Map<string, Grupo>) => {
     let n = 0;
-    for (const g of grupos.values()) for (const c of campos) if (semAcento(g.primeiro.campos[c] ?? "")) n++;
+    // Campo preenchido em alguma ocorrência: não depende da ordem das linhas repetidas.
+    for (const g of grupos.values()) {
+      for (const c of campos) if (g.ocorrencias.some((o) => semAcento(o.campos[c] ?? ""))) n++;
+    }
     return n;
   };
   const comDiferenca = soma(["equivalente", "sugestao", "diverge"]);
@@ -475,14 +495,14 @@ export function conciliar(
       id: "cobertura_a",
       nome: `Cobertura (${nA})`,
       definicao: "Linhas com número de patrimônio utilizável sobre as linhas preenchidas lidas (sem número e VAGO ficam fora).",
-      numerador: itensA,
+      numerador: ladoA.ignoradasConhecidas === false ? null : itensA,
       denominador: itensA + ladoA.semNumero + ladoA.vagos,
     },
     {
       id: "cobertura_b",
       nome: `Cobertura (${nB})`,
       definicao: "Linhas com número de patrimônio utilizável sobre as linhas preenchidas lidas (sem número e VAGO ficam fora).",
-      numerador: itensB,
+      numerador: ladoB.ignoradasConhecidas === false ? null : itensB,
       denominador: itensB + ladoB.semNumero + ladoB.vagos,
     },
     {
@@ -586,6 +606,8 @@ export function conciliar(
 
   const canonico = [
     `regras=${VERSAO_REGRAS};equivalencias=${opcoes.equivalencias?.versao ?? "-"};campos=${campos.join(",")}`,
+    `totais=${itensA},${ladoA.semNumero},${ladoA.vagos},${itensB},${ladoB.semNumero},${ladoB.vagos}`,
+    ...repeticoes.map((x) => `rep\t${x.lado}\t${x.busca}\t${x.tipo}\t${x.ocorrencias.map((o) => o.linha).join(",")}`),
     ...[...linhas]
       .sort((x, y) => compararBusca(x.busca, y.busca))
       .map((l) => `${l.busca}\t${l.status}\t${campos.map((c) => l.celulas[c]?.classe ?? "-").join(",")}`),

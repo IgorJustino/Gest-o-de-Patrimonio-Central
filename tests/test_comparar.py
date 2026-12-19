@@ -163,7 +163,7 @@ def test_texto_que_parece_formula_continua_texto(tmp_path):
     b = _planilha(tmp_path / "b.xlsx", [["Patrimônio", "Localização"], ["1", "Sala"]])
     saida = tmp_path / "s.xlsx"
     assert cmp.main([str(a), str(b), "-o", str(saida)]) == 0
-    celula = load_workbook(saida)["Divergências"]["D2"]
+    celula = load_workbook(saida)["Divergências"]["E2"]
     assert celula.data_type == "s" and celula.value == '=HYPERLINK("x")'
 
 
@@ -339,7 +339,7 @@ def test_mesma_entrada_mesma_impressao_e_regra_muda_o_resultado(planilhas, tmp_p
     assert capsys.readouterr().out.splitlines()[-2] != impressoes[0]
 
 
-def test_celula_de_erro_do_excel_e_vazia_como_no_site(tmp_path):
+def test_erro_do_excel_e_vazio_como_no_site(tmp_path):
     caminho = _planilha(tmp_path / "e.xlsx", [["Patrimônio", "Unidade"], ["1", "x"], ["2", "#N/A"]])
     livro = load_workbook(caminho)
     livro.active["B2"].value = "#N/A"
@@ -348,4 +348,35 @@ def test_celula_de_erro_do_excel_e_vazia_como_no_site(tmp_path):
     livro.save(caminho)
     planilha = cmp.ler_planilha(caminho, "A")
     assert planilha.itens["1"].campos["unidade"] == ""
-    assert planilha.itens["2"].campos["unidade"] == "#N/A"  # texto digitado continua texto
+    # Texto igual a um código de erro também é vazio, como no leitor do site.
+    assert planilha.itens["2"].campos["unidade"] == ""
+
+
+def test_correcoes_da_revisao_na_linha_de_comando(planilhas, tmp_path, capsys):
+    saida = str(tmp_path / "r.xlsx")
+    base = [str(planilhas[0]), str(planilhas[1]), "-o", saida]
+    assert cmp.main(base + ["--nome-a", "X", "--nome-b", "x"]) == 2
+    assert "precisam ser diferentes" in capsys.readouterr().err
+    # Campo repetido conta uma vez só (a reconciliação dos totais continua fechando).
+    assert cmp.main(base + ["--campos", "localizacao,localizacao"]) == 0
+    painel = list(load_workbook(saida)["Painel"].iter_rows(values_only=True))
+    assert all(ln[1] == "OK" for ln in painel if ln[1] in ("OK", "FALHA"))
+    listas = load_workbook(saida)["Amostra"].data_validations.dataValidation
+    assert listas[0].showErrorMessage
+
+
+def test_coluna_ausente_conta_como_falta_como_no_site(tmp_path, capsys):
+    a = _planilha(tmp_path / "a.xlsx", [["Patrimônio", "Localização"], ["1", "Sala"]])
+    b = _planilha(tmp_path / "b.xlsx", [["Patrimônio", "Unidade"], ["1", "CGPH"]])
+    assert (
+        cmp.main([str(a), str(b), "-o", str(tmp_path / "s.xlsx"), "--campos", "localizacao"]) == 0
+    )
+    saida = capsys.readouterr().out
+    assert "Incompletos: 1" in saida and "contada como falta de informação" in saida
+
+
+def test_csv_usa_a_linha_fisica_com_quebra_entre_aspas(tmp_path):
+    arquivo = tmp_path / "q.csv"
+    arquivo.write_text('Patrimônio;Descrição\n1;"duas\nlinhas"\n2;outra\n', encoding="utf-8")
+    planilha = cmp.ler_planilha(arquivo, "A")
+    assert [o.linha for o in planilha.ocorrencias] == [2, 4]

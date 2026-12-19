@@ -114,8 +114,8 @@ function semVirgula(texto: string): string {
 /** Colunas de detalhe comuns às abas por bem. */
 function detalhe(r: ResultadoConciliacao) {
   const { nomeA: a, nomeB: b, campos } = r;
-  const cabecalho = ["Patrimônio", "Número atípico", "Descrição"];
-  const larguras = [16, 10, 50];
+  const cabecalho = [`Patrimônio (${a})`, `Patrimônio (${b})`, "Número atípico", "Descrição"];
+  const larguras = [16, 16, 10, 50];
   for (const c of campos) {
     cabecalho.push(`${CAMPOS[c]} (${a})`, `${CAMPOS[c]} (${b})`, `Classe — ${CAMPOS[c]}`);
     larguras.push(28, 28, 20);
@@ -123,8 +123,8 @@ function detalhe(r: ResultadoConciliacao) {
   cabecalho.push(`Linha ${a}`, `Linha ${b}`);
   larguras.push(9, 9);
   const linha = (l: LinhaConciliacao) => {
-    const valores: unknown[] = [l.patrimonio, l.atipico ? "sim" : "", descricao(l)];
-    const cores: Array<string | undefined> = [undefined, undefined, undefined];
+    const valores: unknown[] = [l.itemA?.patrimonio ?? "", l.itemB?.patrimonio ?? "", l.atipico ? "sim" : "", descricao(l)];
+    const cores: Array<string | undefined> = [undefined, undefined, undefined, undefined];
     for (const c of campos) {
       const cel = l.celulas[c];
       const cor = cel ? CORES[cel.classe] : undefined;
@@ -230,7 +230,7 @@ export function montarRelatorioConciliacao(r: ResultadoConciliacao, opcoes: Opco
       const ocorrencias = rep ? rep.ocorrencias : item ? [item] : [];
       for (const o of ocorrencias) {
         ambiguos.push([
-          l.patrimonio,
+          o.patrimonio,
           nome,
           n(o.linha),
           o.campos.descricao ?? "",
@@ -309,15 +309,19 @@ export function montarRelatorioConciliacao(r: ResultadoConciliacao, opcoes: Opco
   for (const m of r.metricas) {
     if (m.id === "divergencia_confirmada") {
       const linha = linhaExcel();
+      const faixa = `'Divergências'!${colDecisao}2:${colDecisao}${Math.max(ultimaDiv, 2)}`;
       painel.push([
         m.nome,
         { formula: `IF(D${linha}=0,"",C${linha}/D${linha})`, formato: "0.0%" },
-        { formula: `COUNTIF('Divergências'!${colDecisao}2:${colDecisao}${Math.max(ultimaDiv, 2)},"?*")` },
+        // "Analisar" é decisão pendente: não confirma a divergência.
+        { formula: `COUNTIF(${faixa},"?*")-COUNTIF(${faixa},"Analisar")` },
         n(m.denominador),
         m.definicao,
       ]);
+    } else if (m.numerador === null) {
+      painel.push([m.nome, "não registrado", "", n(m.denominador), `${m.definicao} A origem não registrou as linhas sem número e VAGO.`]);
     } else {
-      painel.push([m.nome, pct(m.numerador ?? 0, m.denominador), n(m.numerador ?? 0), n(m.denominador), m.definicao]);
+      painel.push([m.nome, pct(m.numerador, m.denominador), n(m.numerador), n(m.denominador), m.definicao]);
     }
   }
   const linhaAcerto = new Map<Estrato, number>();
@@ -325,29 +329,32 @@ export function montarRelatorioConciliacao(r: ResultadoConciliacao, opcoes: Opco
     const rotulo = rotuloEstrato(e, a, b);
     const linha = linhaExcel();
     linhaAcerto.set(e, linha);
-    const criterio = `Amostra!$A:$A,"${rotulo}"`;
-    const conferidos = `COUNTIFS(${criterio},Amostra!$${colConferencia}:$${colConferencia},"?*")`;
+    const criterio = `Amostra!$A:$A,"${rotulo.replace(/"/g, '""')}"`;
+    const conf = `Amostra!$${colConferencia}:$${colConferencia}`;
+    const conferidos = `COUNTIFS(${criterio},${conf},"Correto")+COUNTIFS(${criterio},${conf},"Incorreto")`;
     painel.push([
       `Acerto na amostra — ${rotulo}`,
       { formula: `IF(D${linha}=0,"",C${linha}/D${linha})`, formato: "0.0%" },
-      { formula: `COUNTIFS(${criterio},Amostra!$${colConferencia}:$${colConferencia},"Correto")` },
+      { formula: `COUNTIFS(${criterio},${conf},"Correto")` },
       { formula: conferidos },
       "Proporção marcada como Correto entre os itens conferidos do estrato (aba Amostra). Para divergentes, é a precisão estimada.",
     ]);
   }
   const nDiv = r.contagem.divergente;
   const nIg = r.contagem.igual + r.contagem.equivalente;
+  const nSug = r.contagem.sugestao;
   const pDiv = `B${linhaAcerto.get("divergente")}`;
   const pIg = `B${linhaAcerto.get("igual")}`;
+  const pSug = `B${linhaAcerto.get("sugestao")}`;
   painel.push([
     "Revocação estimada das divergências",
     {
-      formula: `IFERROR((${nDiv}*${pDiv})/((${nDiv}*${pDiv})+(${nIg}*(1-${pIg}))),"")`,
+      formula: `IFERROR((${nDiv}*${pDiv})/((${nDiv}*${pDiv})+(${nIg}*(1-${pIg}))+(${nSug}*(1-${pSug}))),"")`,
       formato: "0.0%",
     },
     "",
     "",
-    "Divergências reais encontradas sobre as reais estimadas: (divergentes × precisão) ÷ (divergentes × precisão + iguais × taxa de erro dos iguais). Exige conferir as duas amostras.",
+    "Divergências reais encontradas sobre as reais estimadas: (divergentes × precisão) ÷ (divergentes × precisão + iguais × taxa de erro dos iguais + sugestões × taxa de erro das sugestões). Uma sugestão marcada Incorreto é divergência real não detectada. Exige conferir as três amostras.",
   ]);
   painel.push([
     "Impressão do resultado (SHA-256)",

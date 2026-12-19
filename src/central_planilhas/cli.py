@@ -7,6 +7,8 @@ import os
 import sys
 from pathlib import Path
 
+from central_planilhas.comparar import configurar_parser as configurar_comparacao
+from central_planilhas.comparar import executar as executar_comparacao
 from central_planilhas.config import ErroConfig, carregar_config
 
 
@@ -110,6 +112,11 @@ def main(argv: list[str] | None = None) -> int:
     exemplo.add_argument("--dia", type=int, default=0,
                          help="simula N dias de alterações na planilha da CPAT")
     exemplo.set_defaults(funcao=cmd_exemplo)
+
+    comparar = sub.add_parser(
+        "comparar", help="compara duas planilhas e gera um Excel de divergências (sem banco)")
+    configurar_comparacao(comparar)
+    comparar.set_defaults(funcao=executar_comparacao)
 
     args = parser.parse_args(argv)
     try:

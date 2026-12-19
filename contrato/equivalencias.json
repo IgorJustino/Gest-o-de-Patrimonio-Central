@@ -1,0 +1,5 @@
+{
+  "versao": "0",
+  "descricao": "Regras de equivalência aprovadas pelo responsável pelo acervo. Só entra aqui o que foi validado: cada regra registra aprovadaPor e aprovadaEm. Sugestões heurísticas do relatório nunca entram automaticamente. Ao mudar, incremente a versão.",
+  "regras": []
+}

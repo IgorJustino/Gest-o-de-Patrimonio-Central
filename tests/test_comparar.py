@@ -9,8 +9,10 @@ from openpyxl import Workbook, load_workbook
 from central_planilhas import comparar as cmp
 from central_planilhas.cli import main as cli_main
 
-CONTRATO = Path(__file__).resolve().parents[1] / "contrato" / "normalizacao.json"
+RAIZ = Path(__file__).resolve().parents[1]
+CONTRATO = RAIZ / "contrato" / "normalizacao.json"
 CASOS = json.loads(CONTRATO.read_text(encoding="utf-8"))
+CONCILIACAO = json.loads((RAIZ / "contrato" / "conciliacao.json").read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize("caso", CASOS, ids=[repr(caso["entrada"]) for caso in CASOS])
@@ -85,39 +87,71 @@ def planilhas(tmp_path):
     return cgph, cpat
 
 
-def test_cruza_pelo_numero_e_compara_sem_acento_nem_maiusculas(planilhas):
+def _status(r):
+    return {ln.patrimonio: ln.status for ln in r.linhas}
+
+
+def test_cruza_pelo_numero_e_classifica_em_camadas(planilhas):
     a = cmp.ler_planilha(planilhas[0], "CGPH")
     b = cmp.ler_planilha(planilhas[1], "CPAT")
     assert (a.linha_cabecalho, b.linha_cabecalho, b.aba) == (1, 2, "Inventário ATIVO")
     assert a.colunas["descricao"] == "Título" and b.colunas["unidade"] == "Unidade responsável"
     assert (len(a.vagos), len(a.sem_numero), a.repetidos) == (1, 1, [("456", 8, 3)])
+    assert [o.linha for o in a.ocorrencias] == [2, 3, 4, 5, 8]
 
-    r = cmp.comparar(a, b)
-    assert [i.patrimonio for i in r.so_a] == ["999"]
-    assert [i.patrimonio for i in r.so_b] == ["555"]
-    # 123: "Sala 1" x "SALA 1" e "cgph" x "CGPH" são iguais; 789 tem localização vazia na CGPH.
-    assert [(d.a.patrimonio, d.campos) for d in r.divergencias] == [
-        ("456", ["localizacao", "situacao"])
-    ]
-    assert r.iguais == 2 and r.por_campo == {"localizacao": 1, "unidade": 0, "situacao": 1}
+    r = cmp.conciliar(cmp.lado_da_planilha(a), cmp.lado_da_planilha(b))
+    # 123: "Sala 1" x "SALA 1" e "cgph" x "CGPH" só diferem na forma; 456 está repetido na
+    # CGPH com dados conflitantes (não conclusivo); 789 tem localização vazia na CGPH.
+    assert _status(r) == {
+        "00123": "igual",
+        "456": "ambiguo",
+        "789": "incompleto",
+        "999": "so_a",
+        "555": "so_b",
+    }
+    assert [(x.lado, x.patrimonio, x.tipo) for x in r.repeticoes] == [("a", "456", "conflitante")]
+    assert all(ok for *_, ok in r.verificacoes)
+    metricas = {m.id: (m.numerador, m.denominador) for m in r.metricas}
+    assert metricas["cobertura_a"] == (5, 7) and metricas["unicidade_a"] == (4, 5)
 
-    com_vazios = cmp.comparar(a, b, incluir_vazios=True)
-    assert [d.a.patrimonio for d in com_vazios.divergencias] == ["456", "789"]
 
-
-def test_comando_gera_excel_com_as_abas_e_valores_como_texto(planilhas, tmp_path, capsys):
-    saida = tmp_path / "saida" / "divergencias.xlsx"
+def test_comando_gera_o_relatorio_de_conciliacao(planilhas, tmp_path, capsys):
+    saida = tmp_path / "saida" / "conciliacao.xlsx"
     assert cli_main(["comparar", str(planilhas[0]), str(planilhas[1]), "-o", str(saida)]) == 0
-    assert "Com divergência: 1" in capsys.readouterr().out
+    saida_texto = capsys.readouterr().out
+    assert "Ambíguos: 1" in saida_texto and "Impressão do resultado: " in saida_texto
 
     livro = load_workbook(saida)
-    assert livro.sheetnames == ["Resumo", "Divergências", "Só na CGPH", "Só na CPAT", "Avisos"]
-    div = list(livro["Divergências"].iter_rows(values_only=True))
-    assert div[1][:2] == ("456", "Localização, Situação")
-    assert livro["Divergências"]["D2"].fill.fgColor.rgb.endswith("FCE4B6")
-    assert list(livro["Só na CGPH"].iter_rows(values_only=True))[1][0] == "999"
-    avisos = [linha[1] for linha in livro["Avisos"].iter_rows(min_row=2, values_only=True)]
-    assert sorted(avisos) == ["Número repetido", "Sem número de patrimônio", "VAGO"]
+    assert livro.sheetnames == [
+        "Painel",
+        "Divergências",
+        "Sugestões",
+        "Incompletos",
+        "Ambíguos",
+        "Repetições",
+        "Iguais",
+        "Só em CGPH",
+        "Só em CPAT",
+        "Amostra",
+        "Metodologia",
+    ]
+    painel = list(livro["Painel"].iter_rows(values_only=True))
+    verificacoes = [ln for ln in painel if ln[1] in ("OK", "FALHA")]
+    assert verificacoes and all(ln[1] == "OK" for ln in verificacoes)
+    ambiguos = list(livro["Ambíguos"].iter_rows(min_row=2, values_only=True))
+    assert [(ln[1], ln[2], ln[-1]) for ln in ambiguos] == [
+        ("CGPH", 3, "Repetição conflitante"),
+        ("CGPH", 8, "Repetição conflitante"),
+        ("CPAT", 4, "Sem repetição"),
+    ]
+    assert livro["Incompletos"].auto_filter.ref.startswith("A1:")
+    listas = livro["Incompletos"].data_validations.dataValidation
+    assert listas and "Completar em CGPH" in listas[0].formula1
+    formulas = [c for ln in livro["Painel"].iter_rows() for c in ln if c.data_type == "f"]
+    assert any("COUNTIF('Divergências'!" in c.value for c in formulas)
+    metodologia = dict(livro["Metodologia"].iter_rows(min_row=2, values_only=True))
+    assert metodologia["Versão das regras"] == cmp.VERSAO_REGRAS
+    assert len(metodologia["CGPH — SHA-256 do arquivo"]) == 64
 
 
 def test_texto_que_parece_formula_continua_texto(tmp_path):
@@ -147,8 +181,9 @@ def test_le_csv_com_ponto_e_virgula_e_latin1(tmp_path, planilhas):
     csv = tmp_path / "cgph.csv"
     csv.write_bytes("Patrimônio;Localização\n0456;Sala 3\n".encode("cp1252"))
     a = cmp.ler_planilha(csv, "CGPH")
-    r = cmp.comparar(a, cmp.ler_planilha(planilhas[1], "CPAT"))
-    assert list(a.itens) == ["456"] and r.divergencias == []
+    b = cmp.ler_planilha(planilhas[1], "CPAT")
+    r = cmp.conciliar(cmp.lado_da_planilha(a), cmp.lado_da_planilha(b), campos=("localizacao",))
+    assert list(a.itens) == ["456"] and _status(r)["0456"] == "igual"
 
 
 def test_titulos_da_exportacao_do_tainacan(tmp_path):
@@ -222,4 +257,95 @@ def test_nome_com_caractere_proibido_vira_aba_valida(planilhas, tmp_path):
     saida = tmp_path / "s.xlsx"
     args = [str(planilhas[0]), str(planilhas[1]), "-o", str(saida), "--nome-a", "CG/PH[1]"]
     assert cmp.main(args) == 0
-    assert "Só na CG-PH-1-" in load_workbook(saida).sheetnames
+    assert "Só em CG-PH-1-" in load_workbook(saida).sheetnames
+
+
+def _lado(bruto: dict) -> cmp.Lado:
+    itens = [cmp.Item(i["patrimonio"], i["linha"], dict(i["campos"])) for i in bruto["itens"]]
+    return cmp.Lado(bruto["nome"], itens, bruto["semNumero"], bruto["vagos"])
+
+
+def _conciliar_caso(caso: dict) -> cmp.Resultado:
+    op = caso["opcoes"]
+    return cmp.conciliar(
+        _lado(caso["a"]),
+        _lado(caso["b"]),
+        campos=tuple(op["campos"]),
+        equivalencias=op["equivalencias"],
+        semente=op["semente"],
+        amostra_por_estrato=op["amostraPorEstrato"],
+    )
+
+
+@pytest.mark.parametrize("caso", CONCILIACAO["casos"], ids=lambda c: c["nome"])
+def test_segue_o_contrato_de_conciliacao(caso):
+    """Mesmas classes, métricas, amostra e impressão SHA-256 do núcleo TypeScript."""
+    assert cmp.VERSAO_REGRAS == CONCILIACAO["versaoRegras"]
+    r = _conciliar_caso(caso)
+    e = caso["esperado"]
+    assert [
+        [ln.busca, ln.status, [ln.celulas[c].classe for c in r.campos if c in ln.celulas]]
+        for ln in r.linhas
+    ] == e["linhas"]
+    assert r.contagem == e["contagem"]
+    assert [[x.lado, x.busca, x.tipo, [o.linha for o in x.ocorrencias]] for x in r.repeticoes] == e[
+        "repeticoes"
+    ]
+    assert [ln.busca for ln in r.linhas if ln.atipico] == e["atipicos"]
+    por_busca = {ln.busca: ln for ln in r.linhas}
+    for busca, motivo in e["motivos"].items():
+        assert [c.motivo for c in por_busca[busca].celulas.values() if c.motivo] == [motivo]
+    for busca, regra in e["regras"].items():
+        assert [c.regra for c in por_busca[busca].celulas.values() if c.regra] == [regra]
+    assert {m.id: [m.numerador, m.denominador] for m in r.metricas} == e["metricas"]
+    assert all(ok for *_, ok in r.verificacoes)
+    assert [[estrato, ln.busca] for estrato, _, ln in r.amostra] == e["amostra"]
+    assert r.impressao == e["impressao"]
+
+    origem = {
+        "arquivo": "x",
+        "tamanho": 1,
+        "sha256": "0",
+        "aba": "a",
+        "linha_cabecalho": 1,
+        "colunas": "c",
+    }
+    abas = cmp.montar_relatorio(r, {r.nome_a: origem, r.nome_b: origem}, r.impressao, "hoje")
+    assert [[aba.nome, len(aba.linhas)] for aba in abas] == e["abas"]
+
+
+def test_equivalencias_embutidas_iguais_ao_arquivo_versionado():
+    arquivo = json.loads((RAIZ / "contrato" / "equivalencias.json").read_text(encoding="utf-8"))
+    assert cmp.EQUIVALENCIAS_PADRAO == {"versao": arquivo["versao"], "regras": arquivo["regras"]}
+
+
+def test_mesma_entrada_mesma_impressao_e_regra_muda_o_resultado(planilhas, tmp_path, capsys):
+    args = [str(planilhas[0]), str(planilhas[1]), "-o", str(tmp_path / "x.xlsx")]
+    assert cmp.main(args) == 0 and cmp.main(args) == 0
+    impressoes = [ln for ln in capsys.readouterr().out.splitlines() if "Impressão" in ln]
+    assert len(impressoes) == 2 and impressoes[0] == impressoes[1]
+
+    regras = tmp_path / "eq.json"
+    regras.write_text(
+        json.dumps(
+            {
+                "versao": "t1",
+                "regras": [{"id": "EQ1", "campo": "localizacao", "valores": ["Sala 2", "Sala 3"]}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    assert cmp.main(args + ["--equivalencias", str(regras)]) == 0
+    assert capsys.readouterr().out.splitlines()[-2] != impressoes[0]
+
+
+def test_celula_de_erro_do_excel_e_vazia_como_no_site(tmp_path):
+    caminho = _planilha(tmp_path / "e.xlsx", [["Patrimônio", "Unidade"], ["1", "x"], ["2", "#N/A"]])
+    livro = load_workbook(caminho)
+    livro.active["B2"].value = "#N/A"
+    livro.active["B2"].data_type = "e"  # erro de fórmula gravado pelo Excel
+    livro.active["B3"].data_type = "s"  # o mesmo texto guardado como texto
+    livro.save(caminho)
+    planilha = cmp.ler_planilha(caminho, "A")
+    assert planilha.itens["1"].campos["unidade"] == ""
+    assert planilha.itens["2"].campos["unidade"] == "#N/A"  # texto digitado continua texto

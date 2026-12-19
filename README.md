@@ -119,7 +119,7 @@ central-planilhas [-c CONFIG] {coletar,verificar,servir,exemplo,comparar}
   - `--pasta`: diretório de saída (padrão: `exemplo`).
   - `--linhas`: quantidade de linhas da planilha fictícia da CPAT (padrão: `57000`).
   - `--dia`: simula `N` dias de alterações na planilha da CPAT (padrão: `0`).
-- `comparar A B -o divergencias.xlsx`: compara duas planilhas diretamente, sem banco nem `config.toml`, e gera um Excel com as abas Resumo, Divergências (localização, unidade e situação), Só na A, Só na B e Avisos. O programa é um arquivo único (`src/central_planilhas/comparar.py`) que depende só do `openpyxl`; para usá-lo no computador do trabalho pelo Claude web, sem instalar nada, siga [`ferramentas/COMPARAR_NO_CLAUDE_WEB.md`](ferramentas/COMPARAR_NO_CLAUDE_WEB.md). Opções: `--nome-a`/`--nome-b`, `--campos`, `--incluir-vazios`, `--aba-a`/`--aba-b`, `--colunas-a`/`--colunas-b`.
+- `comparar A B -o conciliacao.xlsx`: concilia duas planilhas diretamente, sem banco nem `config.toml`, e gera o mesmo relatório de conciliação do site (Painel de indicadores, Divergências, Sugestões, Incompletos, Ambíguos, Repetições, Iguais, Só em A, Só em B, Amostra e Metodologia; método em [docs/Dados/9.3](docs/Dados/9.3.Conciliacao.md)). O programa é um arquivo único (`src/central_planilhas/comparar.py`) que depende só do `openpyxl` e segue o contrato `contrato/conciliacao.json`; para usá-lo no computador do trabalho pelo Claude web, sem instalar nada, siga [`ferramentas/COMPARAR_NO_CLAUDE_WEB.md`](ferramentas/COMPARAR_NO_CLAUDE_WEB.md). Opções: `--nome-a`/`--nome-b`, `--campos`, `--equivalencias`, `--amostra`, `--semente`, `--aba-a`/`--aba-b`, `--colunas-a`/`--colunas-b`.
 
 ## Onde ficam os dados
 

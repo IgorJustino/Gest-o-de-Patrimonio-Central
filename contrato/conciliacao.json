@@ -1,0 +1,615 @@
+{
+  "descricao": "Contrato da conciliação (regras 2.0.0). Verificado por cloudflare/test/nucleo/contrato-conciliacao.test.ts e tests/test_comparar.py. A busca de cada item é chave_busca(patrimonio).",
+  "versaoRegras": "2.0.0",
+  "casos": [
+    {
+      "nome": "camadas, repetições e amostra",
+      "opcoes": {
+        "campos": [
+          "localizacao",
+          "unidade",
+          "situacao"
+        ],
+        "semente": "teste",
+        "amostraPorEstrato": 2,
+        "equivalencias": {
+          "versao": "teste-1",
+          "regras": [
+            {
+              "id": "EQ1",
+              "campo": "unidade",
+              "valores": [
+                "DPH",
+                "Divisão do Patrimônio Histórico"
+              ]
+            }
+          ]
+        }
+      },
+      "a": {
+        "nome": "CGPH",
+        "semNumero": 2,
+        "vagos": 1,
+        "itens": [
+          {
+            "patrimonio": "1",
+            "linha": 2,
+            "campos": {
+              "localizacao": "Sala 1",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "2",
+            "linha": 3,
+            "campos": {
+              "localizacao": "Sala 2",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "3",
+            "linha": 4,
+            "campos": {
+              "localizacao": "AN1-804",
+              "unidade": "CGDA",
+              "situacao": "Ruim"
+            }
+          },
+          {
+            "patrimonio": "4",
+            "linha": 5,
+            "campos": {
+              "localizacao": "AN1804",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "5",
+            "linha": 6,
+            "campos": {
+              "localizacao": "Sala 5",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "6",
+            "linha": 7,
+            "campos": {
+              "localizacao": "Sala 6",
+              "unidade": "",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "7",
+            "linha": 8,
+            "campos": {
+              "localizacao": "Sala 7",
+              "unidade": "DPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "8",
+            "linha": 9,
+            "campos": {
+              "localizacao": "Sala 8",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "08",
+            "linha": 10,
+            "campos": {
+              "localizacao": "SALA 8",
+              "unidade": "cgph",
+              "situacao": "bom"
+            }
+          },
+          {
+            "patrimonio": "9",
+            "linha": 11,
+            "campos": {
+              "localizacao": "Sala 9",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "9.0",
+            "linha": 12,
+            "campos": {
+              "localizacao": "Sala 99",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "10",
+            "linha": 13,
+            "campos": {
+              "localizacao": "Sala 10",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "AS/ES-1",
+            "linha": 14,
+            "campos": {
+              "localizacao": "Reserva",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "13",
+            "linha": 15,
+            "campos": {
+              "localizacao": "PIT-T-COMUNS",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "14",
+            "linha": 16,
+            "campos": {
+              "localizacao": "Sala 14",
+              "unidade": "SG",
+              "situacao": "Bom"
+            }
+          }
+        ]
+      },
+      "b": {
+        "nome": "CPAT",
+        "semNumero": 0,
+        "vagos": 3,
+        "itens": [
+          {
+            "patrimonio": "001",
+            "linha": 3,
+            "campos": {
+              "localizacao": "Sala 1",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "2",
+            "linha": 4,
+            "campos": {
+              "localizacao": "SALA 2",
+              "unidade": "cgph",
+              "situacao": "bom"
+            }
+          },
+          {
+            "patrimonio": "3",
+            "linha": 5,
+            "campos": {
+              "localizacao": "AN1-804",
+              "unidade": "CONJUR (CGDA - CGDI)",
+              "situacao": "Ruim"
+            }
+          },
+          {
+            "patrimonio": "4",
+            "linha": 6,
+            "campos": {
+              "localizacao": "AN1 804",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "5",
+            "linha": 7,
+            "campos": {
+              "localizacao": "Depósito",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "6",
+            "linha": 8,
+            "campos": {
+              "localizacao": "Sala 6",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "7",
+            "linha": 9,
+            "campos": {
+              "localizacao": "Sala 7",
+              "unidade": "Divisão do Patrimônio Histórico",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "8",
+            "linha": 10,
+            "campos": {
+              "localizacao": "Sala 8",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "9",
+            "linha": 11,
+            "campos": {
+              "localizacao": "Sala 9",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "11",
+            "linha": 12,
+            "campos": {
+              "localizacao": "Sala 11",
+              "unidade": "DA",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "12",
+            "linha": 13,
+            "campos": {
+              "localizacao": "Sala 12",
+              "unidade": "DA",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "12",
+            "linha": 14,
+            "campos": {
+              "localizacao": "Sala 12",
+              "unidade": "DA",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "13",
+            "linha": 15,
+            "campos": {
+              "localizacao": "COMUNS-PIT-T",
+              "unidade": "CGPH",
+              "situacao": "Bom"
+            }
+          },
+          {
+            "patrimonio": "14",
+            "linha": 16,
+            "campos": {
+              "localizacao": "Sala 14",
+              "unidade": "Secretaria-Geral",
+              "situacao": "Bom"
+            }
+          }
+        ]
+      },
+      "esperado": {
+        "linhas": [
+          [
+            "5",
+            "divergente",
+            [
+              "diverge",
+              "igual_exato",
+              "igual_exato"
+            ]
+          ],
+          [
+            "3",
+            "sugestao",
+            [
+              "igual_exato",
+              "sugestao",
+              "igual_exato"
+            ]
+          ],
+          [
+            "4",
+            "sugestao",
+            [
+              "sugestao",
+              "igual_exato",
+              "igual_exato"
+            ]
+          ],
+          [
+            "13",
+            "sugestao",
+            [
+              "sugestao",
+              "igual_exato",
+              "igual_exato"
+            ]
+          ],
+          [
+            "14",
+            "sugestao",
+            [
+              "igual_exato",
+              "sugestao",
+              "igual_exato"
+            ]
+          ],
+          [
+            "9",
+            "ambiguo",
+            []
+          ],
+          [
+            "6",
+            "incompleto",
+            [
+              "igual_exato",
+              "falta_a",
+              "igual_exato"
+            ]
+          ],
+          [
+            "7",
+            "equivalente",
+            [
+              "igual_exato",
+              "equivalente",
+              "igual_exato"
+            ]
+          ],
+          [
+            "1",
+            "igual",
+            [
+              "igual_exato",
+              "igual_exato",
+              "igual_exato"
+            ]
+          ],
+          [
+            "2",
+            "igual",
+            [
+              "igual_normalizado",
+              "igual_normalizado",
+              "igual_normalizado"
+            ]
+          ],
+          [
+            "8",
+            "igual",
+            [
+              "igual_exato",
+              "igual_exato",
+              "igual_exato"
+            ]
+          ],
+          [
+            "10",
+            "so_a",
+            []
+          ],
+          [
+            "as/es-1",
+            "so_a",
+            []
+          ],
+          [
+            "11",
+            "so_b",
+            []
+          ],
+          [
+            "12",
+            "so_b",
+            []
+          ]
+        ],
+        "contagem": {
+          "divergente": 1,
+          "sugestao": 4,
+          "ambiguo": 1,
+          "incompleto": 1,
+          "equivalente": 1,
+          "igual": 3,
+          "so_a": 2,
+          "so_b": 2
+        },
+        "repeticoes": [
+          [
+            "a",
+            "8",
+            "identica",
+            [
+              9,
+              10
+            ]
+          ],
+          [
+            "a",
+            "9",
+            "conflitante",
+            [
+              11,
+              12
+            ]
+          ],
+          [
+            "b",
+            "12",
+            "identica",
+            [
+              13,
+              14
+            ]
+          ]
+        ],
+        "atipicos": [
+          "as/es-1"
+        ],
+        "motivos": {
+          "3": "Valor de A contido no de B",
+          "4": "Difere só por espaços",
+          "13": "Mesmas partes em outra ordem",
+          "14": "Possível sigla"
+        },
+        "regras": {
+          "7": "EQ1"
+        },
+        "metricas": {
+          "cobertura_a": [
+            15,
+            18
+          ],
+          "cobertura_b": [
+            14,
+            17
+          ],
+          "unicidade_a": [
+            13,
+            15
+          ],
+          "unicidade_b": [
+            13,
+            14
+          ],
+          "completude_a": [
+            38,
+            39
+          ],
+          "completude_b": [
+            39,
+            39
+          ],
+          "correspondencia_a": [
+            11,
+            13
+          ],
+          "ambiguidade": [
+            1,
+            11
+          ],
+          "diferenca_forma": [
+            3,
+            29
+          ],
+          "equivalencia": [
+            1,
+            6
+          ],
+          "sugestoes": [
+            4,
+            6
+          ],
+          "divergencia_confirmada": [
+            null,
+            1
+          ],
+          "rastreabilidade": [
+            15,
+            15
+          ]
+        },
+        "amostra": [
+          [
+            "divergente",
+            "5"
+          ],
+          [
+            "sugestao",
+            "13"
+          ],
+          [
+            "sugestao",
+            "14"
+          ],
+          [
+            "igual",
+            "1"
+          ],
+          [
+            "igual",
+            "7"
+          ],
+          [
+            "so_a",
+            "10"
+          ],
+          [
+            "so_a",
+            "as/es-1"
+          ],
+          [
+            "so_b",
+            "11"
+          ],
+          [
+            "so_b",
+            "12"
+          ]
+        ],
+        "impressao": "db64a4cc4d1a88222302653c0072c7547c6b86829ed842c06b13c43f6f548712",
+        "abas": [
+          [
+            "Painel",
+            53
+          ],
+          [
+            "Divergências",
+            1
+          ],
+          [
+            "Sugestões",
+            4
+          ],
+          [
+            "Incompletos",
+            1
+          ],
+          [
+            "Ambíguos",
+            3
+          ],
+          [
+            "Repetições",
+            3
+          ],
+          [
+            "Iguais",
+            4
+          ],
+          [
+            "Só em CGPH",
+            2
+          ],
+          [
+            "Só em CPAT",
+            2
+          ],
+          [
+            "Amostra",
+            9
+          ],
+          [
+            "Metodologia",
+            50
+          ]
+        ]
+      }
+    }
+  ]
+}

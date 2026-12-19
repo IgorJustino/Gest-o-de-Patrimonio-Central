@@ -1,21 +1,25 @@
-"""Compara duas planilhas de patrimônio e gera um Excel de divergências.
+"""Concilia duas planilhas de patrimônio e gera o relatório de conciliação em Excel.
 
 Arquivo único, que depende só do ``openpyxl``: pode ser usado como o comando
 ``central-planilhas comparar`` ou executado sozinho, inclusive no ambiente de código do
 Claude web (envie este arquivo e as duas planilhas e peça para executá-lo)::
 
-    python comparar.py CGPH.xlsx CPAT.xlsx -o divergencias.xlsx
+    python comparar.py CGPH.xlsx CPAT.xlsx -o conciliacao.xlsx
 
-As regras são as mesmas da Central de Planilhas: normalização do contrato
-``contrato/normalizacao.json``, número de patrimônio sem zeros à esquerda e sem ".0",
-linhas "VAGO" ignoradas e números repetidos contados pela primeira ocorrência.
+As regras são as mesmas da Central de Planilhas (regras de conciliação 2.0.0): normalização
+do contrato ``contrato/normalizacao.json``, número de patrimônio sem zeros à esquerda e sem
+".0", linhas "VAGO" fora da comparação, e as camadas de ``contrato/conciliacao.json``
+(correspondência determinística, equivalência aprovada, sugestão heurística, divergência).
+O Excel gerado é o mesmo relatório de conciliação do botão do site.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import hashlib
 import io
+import json
 import re
 import sys
 import unicodedata
@@ -135,6 +139,7 @@ class Planilha:
     sem_numero: list[int] = field(default_factory=list)
     vagos: list[int] = field(default_factory=list)
     repetidos: list[tuple[str, int, int]] = field(default_factory=list)
+    ocorrencias: list[Item] = field(default_factory=list)  # todas as linhas com número
 
 
 def _texto_celula(valor: object) -> str:
@@ -254,8 +259,9 @@ def _ler_linhas(caminho: Path, aba: str | None) -> list[tuple[str, list[list[str
             (
                 nome,
                 [
-                    [_texto_celula(c) for c in linha]
-                    for linha in livro[nome].iter_rows(values_only=True)
+                    # Célula de erro (#N/A, #REF!...) é vazia, como no leitor do site.
+                    ["" if c.data_type == "e" else _texto_celula(c.value) for c in linha]
+                    for linha in livro[nome].iter_rows()
                 ],
             )
             for nome in nomes
@@ -308,97 +314,1055 @@ def ler_planilha(
             planilha.sem_numero.append(numero_linha)
         elif eh_vago(patrimonio):
             planilha.vagos.append(numero_linha)
-        elif chave in planilha.itens:
-            planilha.repetidos.append((patrimonio, numero_linha, primeira[chave]))
         else:
-            primeira[chave] = numero_linha
-            planilha.itens[chave] = Item(patrimonio, numero_linha, campos)
+            item = Item(patrimonio, numero_linha, campos)
+            planilha.ocorrencias.append(item)
+            if chave in planilha.itens:
+                planilha.repetidos.append((patrimonio, numero_linha, primeira[chave]))
+            else:
+                primeira[chave] = numero_linha
+                planilha.itens[chave] = item
     return planilha
 
 
-# --- Comparação ----------------------------------------------------------------------------
+# --- Conciliação (regras 2.0.0) -------------------------------------------------------------
+#
+# Mesma especificação de cloudflare/src/nucleo/conciliacao.ts, verificada pelo contrato
+# contrato/conciliacao.json (inclusive a impressão SHA-256 do resultado). Camadas, da mais
+# forte para a mais fraca, nunca promovidas automaticamente: correspondência determinística,
+# equivalência aprovada, sugestão heurística e divergência.
+
+VERSAO_REGRAS = "2.0.0"
+# Cópia de contrato/equivalencias.json (um teste garante que estão iguais), para este arquivo
+# funcionar sozinho. Regras só entram depois de aprovadas.
+EQUIVALENCIAS_PADRAO: dict = {"versao": "0", "regras": []}
+SEMENTE_PADRAO = "conciliacao-v2"
+AMOSTRA_POR_ESTRATO_PADRAO = 30
+CLASSES = (
+    "igual_exato",
+    "igual_normalizado",
+    "equivalente",
+    "sugestao",
+    "diverge",
+    "falta_a",
+    "falta_b",
+    "vazio",
+)
+STATUS = (
+    "divergente",
+    "sugestao",
+    "ambiguo",
+    "incompleto",
+    "equivalente",
+    "igual",
+    "so_a",
+    "so_b",
+)
+ESTRATOS = ("divergente", "sugestao", "igual", "so_a", "so_b")
+DIGITOS = re.compile(r"[0-9]+")
 
 
 @dataclass
-class Divergencia:
-    a: Item
-    b: Item
-    campos: list[str]
+class Lado:
+    nome: str
+    itens: list[Item]  # todas as linhas com número, inclusive repetidas, na ordem da planilha
+    sem_numero: int = 0
+    vagos: int = 0
+
+
+@dataclass
+class Celula:
+    a: str
+    b: str
+    classe: str
+    regra: str | None = None
+    motivo: str | None = None
+
+
+@dataclass
+class Repeticao:
+    lado: str
+    busca: str
+    patrimonio: str
+    tipo: str
+    ocorrencias: list[Item]
+
+
+@dataclass
+class Linha:
+    busca: str
+    patrimonio: str
+    status: str
+    atipico: bool
+    item_a: Item | None
+    item_b: Item | None
+    celulas: dict[str, Celula]
+    repeticao_a: str | None
+    repeticao_b: str | None
+
+
+@dataclass
+class Metrica:
+    id: str
+    nome: str
+    definicao: str
+    numerador: int | None
+    denominador: int
 
 
 @dataclass
 class Resultado:
-    a: Planilha
-    b: Planilha
-    comparados: tuple[str, ...]
-    incluir_vazios: bool
-    so_a: list[Item]
-    so_b: list[Item]
-    divergencias: list[Divergencia]
-    iguais: int
-    por_campo: dict[str, int]
+    nome_a: str
+    nome_b: str
+    campos: tuple[str, ...]
+    versao_equivalencias: str
+    regras_equivalencia: int
+    semente: str
+    amostra_por_estrato: int
+    linhas: list[Linha]
+    contagem: dict[str, int]
+    por_campo: dict[str, dict[str, int]]
+    repeticoes: list[Repeticao]
+    amostra: list[tuple[str, int, Linha]]  # (estrato, população do estrato, linha)
+    metricas: list[Metrica]
+    verificacoes: list[tuple[str, int, int, bool]]
+    canonico: str
+    totais: dict[str, int]
+
+    @property
+    def impressao(self) -> str:
+        return hashlib.sha256(self.canonico.encode("utf-8")).hexdigest()
 
 
-def _ordem(chave: str) -> tuple[int, int, str]:
-    return (0, len(chave), chave) if chave.isdigit() else (1, 0, chave)
+def eh_digitos(texto: str) -> bool:
+    return DIGITOS.fullmatch(texto) is not None
 
 
-def comparar(
-    a: Planilha,
-    b: Planilha,
+def ordem_busca(chave: str) -> tuple[int, int, str]:
+    """Numérica para números só com dígitos (sem zeros à esquerda), depois texto."""
+    return (0, len(chave), chave) if eh_digitos(chave) else (1, 0, chave)
+
+
+def fnv1a(texto: str) -> int:
+    """FNV-1a de 32 bits sobre os bytes UTF-8 (sorteio igual ao do núcleo TypeScript)."""
+    h = 0x811C9DC5
+    for byte in texto.encode("utf-8"):
+        h = ((h ^ byte) * 0x01000193) & 0xFFFFFFFF
+    return h
+
+
+def _chave_regra(campo: str, x: str, y: str) -> tuple[str, str, str]:
+    return (campo, x, y) if x <= y else (campo, y, x)
+
+
+def indexar_regras(conjunto: dict | None) -> dict[tuple[str, str, str], str]:
+    regras: dict[tuple[str, str, str], str] = {}
+    for regra in (conjunto or {}).get("regras", []):
+        x, y = (sem_acento(v) for v in regra["valores"])
+        if x and y and x != y:
+            regras[_chave_regra(regra["campo"], x, y)] = regra["id"]
+    return regras
+
+
+LIGACOES = frozenset({"de", "da", "do", "das", "dos", "e"})
+SIGLA = re.compile(r"[a-z]{1,6}")
+
+
+def _eh_sigla(sigla: str, extenso: str) -> bool:
+    """ "sg" é sigla de "secretaria geral": uma palavra só de letras igual às iniciais do outro."""
+    if not SIGLA.fullmatch(sigla):
+        return False
+    palavras = [p for p in extenso.split(" ") if p and p not in LIGACOES]
+    return len(palavras) == len(sigla) and "".join(p[0] for p in palavras) == sigla
+
+
+def classificar_celula(campo: str, a: str, b: str, regras: dict) -> Celula:
+    norm_a, norm_b = sem_acento(a), sem_acento(b)
+    if not norm_a and not norm_b:
+        return Celula(a, b, "vazio")
+    if not norm_a:
+        return Celula(a, b, "falta_a")
+    if not norm_b:
+        return Celula(a, b, "falta_b")
+    if a == b:
+        return Celula(a, b, "igual_exato")
+    if norm_a == norm_b:
+        return Celula(a, b, "igual_normalizado")
+    regra = regras.get(_chave_regra(campo, norm_a, norm_b))
+    if regra is not None:
+        return Celula(a, b, "equivalente", regra=regra)
+    if norm_a.replace(" ", "") == norm_b.replace(" ", ""):
+        return Celula(a, b, "sugestao", motivo="Difere só por espaços")
+    tokens_a = {t for t in norm_a.split(" ") if t}
+    tokens_b = {t for t in norm_b.split(" ") if t}
+    if tokens_a and tokens_a == tokens_b:
+        return Celula(a, b, "sugestao", motivo="Mesmas partes em outra ordem")
+    if tokens_a and len(tokens_a) < len(tokens_b) and tokens_a <= tokens_b:
+        return Celula(a, b, "sugestao", motivo="Valor de A contido no de B")
+    if tokens_b and len(tokens_b) < len(tokens_a) and tokens_b <= tokens_a:
+        return Celula(a, b, "sugestao", motivo="Valor de B contido no de A")
+    if _eh_sigla(norm_a, norm_b) or _eh_sigla(norm_b, norm_a):
+        return Celula(a, b, "sugestao", motivo="Possível sigla")
+    return Celula(a, b, "diverge")
+
+
+def _status_do_par(celulas: list[Celula]) -> str:
+    classes = {c.classe for c in celulas}
+    if "diverge" in classes:
+        return "divergente"
+    if "sugestao" in classes:
+        return "sugestao"
+    if classes & {"falta_a", "falta_b", "vazio"}:
+        return "incompleto"
+    if "equivalente" in classes:
+        return "equivalente"
+    return "igual"
+
+
+def _estrato(status: str) -> str | None:
+    if status in ("igual", "equivalente"):
+        return "igual"
+    return status if status in ESTRATOS else None
+
+
+def conciliar(
+    lado_a: Lado,
+    lado_b: Lado,
     *,
-    comparados: tuple[str, ...] = COMPARADOS_PADRAO,
-    incluir_vazios: bool = False,
+    campos: tuple[str, ...] = COMPARADOS_PADRAO,
+    equivalencias: dict | None = None,
+    semente: str = SEMENTE_PADRAO,
+    amostra_por_estrato: int = AMOSTRA_POR_ESTRATO_PADRAO,
 ) -> Resultado:
-    """Cruza pelo número de patrimônio e compara os campos sem diferenciar acentos e maiúsculas.
+    campos = tuple(campos)
+    regras = indexar_regras(equivalencias)
+    nome_a, nome_b = lado_a.nome, lado_b.nome
 
-    Um valor vazio num dos lados só conta como divergência com ``incluir_vazios``.
-    """
-    comparados = tuple(c for c in comparados if c in a.colunas and c in b.colunas)
-    so_a = [a.itens[k] for k in sorted(a.itens.keys() - b.itens.keys(), key=_ordem)]
-    so_b = [b.itens[k] for k in sorted(b.itens.keys() - a.itens.keys(), key=_ordem)]
-    divergencias: list[Divergencia] = []
-    por_campo = dict.fromkeys(comparados, 0)
-    for chave in sorted(a.itens.keys() & b.itens.keys(), key=_ordem):
-        item_a, item_b = a.itens[chave], b.itens[chave]
-        diferentes = []
-        for campo in comparados:
-            va, vb = (
-                sem_acento(item_a.campos.get(campo, "")),
-                sem_acento(item_b.campos.get(campo, "")),
+    def agrupar(itens: list[Item]) -> dict[str, list[Item]]:
+        grupos: dict[str, list[Item]] = {}
+        for item in itens:
+            grupos.setdefault(chave_busca(item.patrimonio), []).append(item)
+        return grupos
+
+    grupos_a, grupos_b = agrupar(lado_a.itens), agrupar(lado_b.itens)
+
+    def tipo(ocorrencias: list[Item]) -> str | None:
+        if len(ocorrencias) < 2:
+            return None
+        assinaturas = {tuple(sem_acento(o.campos.get(c, "")) for c in campos) for o in ocorrencias}
+        return "identica" if len(assinaturas) == 1 else "conflitante"
+
+    repeticoes: list[Repeticao] = []
+    tipos: dict[str, dict[str, str]] = {"a": {}, "b": {}}
+    for lado, grupos in (("a", grupos_a), ("b", grupos_b)):
+        for busca, ocorrencias in grupos.items():
+            t = tipo(ocorrencias)
+            if t is not None:
+                tipos[lado][busca] = t
+                repeticoes.append(Repeticao(lado, busca, ocorrencias[0].patrimonio, t, ocorrencias))
+    repeticoes.sort(key=lambda r: (r.lado, ordem_busca(r.busca)))
+
+    por_campo = {c: dict.fromkeys(CLASSES, 0) for c in campos}
+    linhas: list[Linha] = []
+    em_ambas = 0
+    for busca in list(grupos_a) + [k for k in grupos_b if k not in grupos_a]:
+        item_a = grupos_a[busca][0] if busca in grupos_a else None
+        item_b = grupos_b[busca][0] if busca in grupos_b else None
+        rep_a, rep_b = tipos["a"].get(busca), tipos["b"].get(busca)
+        celulas: dict[str, Celula] = {}
+        if item_a and item_b:
+            em_ambas += 1
+            if "conflitante" in (rep_a, rep_b):
+                status = "ambiguo"  # repetido com dados conflitantes: não comparado
+            else:
+                for c in campos:
+                    cel = classificar_celula(
+                        c, item_a.campos.get(c, ""), item_b.campos.get(c, ""), regras
+                    )
+                    celulas[c] = cel
+                    por_campo[c][cel.classe] += 1
+                status = _status_do_par(list(celulas.values()))
+        else:
+            status = "so_a" if item_a else "so_b"
+        patrimonio = (item_a or item_b).patrimonio
+        linhas.append(
+            Linha(
+                busca,
+                patrimonio,
+                status,
+                not eh_digitos(busca),
+                item_a,
+                item_b,
+                celulas,
+                rep_a,
+                rep_b,
             )
-            if va != vb and (incluir_vazios or (va and vb)):
-                diferentes.append(campo)
-                por_campo[campo] += 1
-        if diferentes:
-            divergencias.append(Divergencia(item_a, item_b, diferentes))
-    comuns = len(a.itens.keys() & b.itens.keys())
+        )
+    linhas.sort(key=lambda ln: (STATUS.index(ln.status), ordem_busca(ln.busca)))
+    contagem = dict.fromkeys(STATUS, 0)
+    for linha in linhas:
+        contagem[linha.status] += 1
+
+    amostra: list[tuple[str, int, Linha]] = []
+    for estrato in ESTRATOS:
+        do_estrato = [ln for ln in linhas if _estrato(ln.status) == estrato]
+        sorteados = sorted(
+            do_estrato, key=lambda ln: (fnv1a(f"{semente}|{ln.busca}"), ordem_busca(ln.busca))
+        )[:amostra_por_estrato]
+        for linha in sorted(sorteados, key=lambda ln: ordem_busca(ln.busca)):
+            amostra.append((estrato, len(do_estrato), linha))
+
+    itens_a, itens_b = len(lado_a.itens), len(lado_b.itens)
+    unicos_a, unicos_b = len(grupos_a), len(grupos_b)
+
+    def soma(classes: tuple[str, ...]) -> int:
+        return sum(por_campo[c][k] for c in campos for k in classes)
+
+    def preenchidos(grupos: dict[str, list[Item]]) -> int:
+        return sum(1 for g in grupos.values() for c in campos if sem_acento(g[0].campos.get(c, "")))
+
+    com_diferenca = soma(("equivalente", "sugestao", "diverge"))
+    rastreaveis = sum(
+        1
+        for ln in linhas
+        if (not ln.item_a or ln.item_a.linha > 0) and (not ln.item_b or ln.item_b.linha > 0)
+    )
+    cobertura = (
+        "Linhas com número de patrimônio utilizável sobre as linhas preenchidas lidas "
+        "(sem número e VAGO ficam fora)."
+    )
+    completude = "Campos comparados preenchidos sobre bens distintos × campos comparados."
+    metricas = [
+        Metrica(
+            "cobertura_a",
+            f"Cobertura ({nome_a})",
+            cobertura,
+            itens_a,
+            itens_a + lado_a.sem_numero + lado_a.vagos,
+        ),
+        Metrica(
+            "cobertura_b",
+            f"Cobertura ({nome_b})",
+            cobertura,
+            itens_b,
+            itens_b + lado_b.sem_numero + lado_b.vagos,
+        ),
+        Metrica(
+            "unicidade_a",
+            f"Unicidade ({nome_a})",
+            "Números distintos sobre as linhas com número.",
+            unicos_a,
+            itens_a,
+        ),
+        Metrica(
+            "unicidade_b",
+            f"Unicidade ({nome_b})",
+            "Números distintos sobre as linhas com número.",
+            unicos_b,
+            itens_b,
+        ),
+        Metrica(
+            "completude_a",
+            f"Completude ({nome_a})",
+            completude,
+            preenchidos(grupos_a),
+            unicos_a * len(campos),
+        ),
+        Metrica(
+            "completude_b",
+            f"Completude ({nome_b})",
+            completude,
+            preenchidos(grupos_b),
+            unicos_b * len(campos),
+        ),
+        Metrica(
+            "correspondencia_a",
+            f"Correspondência ({nome_a})",
+            f"Bens distintos de {nome_a} encontrados em {nome_b}.",
+            em_ambas,
+            unicos_a,
+        ),
+        Metrica(
+            "ambiguidade",
+            "Ambiguidade",
+            "Bens nas duas planilhas com número repetido e dados conflitantes "
+            "(não conclusivos) sobre os bens nas duas.",
+            contagem["ambiguo"],
+            em_ambas,
+        ),
+        Metrica(
+            "diferenca_forma",
+            "Diferença só de forma",
+            "Campos iguais após ignorar acentos, maiúsculas e pontuação, sobre os campos "
+            "preenchidos nos dois lados.",
+            soma(("igual_normalizado",)),
+            soma(("igual_exato", "igual_normalizado", "equivalente", "sugestao", "diverge")),
+        ),
+        Metrica(
+            "equivalencia",
+            "Equivalência semântica",
+            "Diferenças reconhecidas como equivalentes por regras aprovadas, sobre as "
+            "diferenças que restam após a normalização.",
+            soma(("equivalente",)),
+            com_diferenca,
+        ),
+        Metrica(
+            "sugestoes",
+            "Sugestões heurísticas",
+            "Diferenças com indício de equivalência (espaços, ordem, valor contido no "
+            "outro ou sigla), "
+            "ainda não validadas, sobre as diferenças que restam após a normalização.",
+            soma(("sugestao",)),
+            com_diferenca,
+        ),
+        Metrica(
+            "divergencia_confirmada",
+            "Divergência confirmada",
+            "Bens divergentes com decisão registrada na aba Divergências, sobre os bens "
+            "divergentes. Calculada no Excel a partir da coluna Decisão.",
+            None,
+            contagem["divergente"],
+        ),
+        Metrica(
+            "rastreabilidade",
+            "Rastreabilidade",
+            "Linhas do resultado com a linha de origem de cada lado presente.",
+            rastreaveis,
+            len(linhas),
+        ),
+    ]
+
+    def extras(grupos: dict[str, list[Item]]) -> int:
+        return sum(len(g) - 1 for g in grupos.values())
+
+    def v(descricao: str, esperado: int, obtido: int) -> tuple[str, int, int, bool]:
+        return (descricao, esperado, obtido, esperado == obtido)
+
+    pares = sum(
+        contagem[s]
+        for s in ("divergente", "sugestao", "ambiguo", "incompleto", "equivalente", "igual")
+    )
+    verificacoes = [
+        v(
+            f"Linhas com número de {nome_a} = distintos + repetições",
+            itens_a,
+            unicos_a + extras(grupos_a),
+        ),
+        v(
+            f"Linhas com número de {nome_b} = distintos + repetições",
+            itens_b,
+            unicos_b + extras(grupos_b),
+        ),
+        v(
+            f"Distintos de {nome_a} = nas duas + só em {nome_a}",
+            unicos_a,
+            em_ambas + contagem["so_a"],
+        ),
+        v(
+            f"Distintos de {nome_b} = nas duas + só em {nome_b}",
+            unicos_b,
+            em_ambas + contagem["so_b"],
+        ),
+        v("Nas duas = soma das situações", em_ambas, pares),
+        v(
+            "Linhas do resultado = nas duas + só A + só B",
+            len(linhas),
+            em_ambas + contagem["so_a"] + contagem["so_b"],
+        ),
+    ] + [
+        v(
+            f"Classes do campo {c} = nas duas − ambíguos",
+            em_ambas - contagem["ambiguo"],
+            sum(por_campo[c].values()),
+        )
+        for c in campos
+    ]
+
+    versao_eq = (equivalencias or {}).get("versao", "-")
+    canonico = "\n".join(
+        [f"regras={VERSAO_REGRAS};equivalencias={versao_eq};campos={','.join(campos)}"]
+        + [
+            f"{ln.busca}\t{ln.status}\t"
+            + ",".join(ln.celulas[c].classe if c in ln.celulas else "-" for c in campos)
+            for ln in sorted(linhas, key=lambda ln: ordem_busca(ln.busca))
+        ]
+    )
     return Resultado(
-        a,
-        b,
-        comparados,
-        incluir_vazios,
-        so_a,
-        so_b,
-        divergencias,
-        comuns - len(divergencias),
+        nome_a,
+        nome_b,
+        campos,
+        versao_eq,
+        len(regras),
+        semente,
+        amostra_por_estrato,
+        linhas,
+        contagem,
         por_campo,
+        repeticoes,
+        amostra,
+        metricas,
+        verificacoes,
+        canonico,
+        {
+            "itens_a": itens_a,
+            "itens_b": itens_b,
+            "unicos_a": unicos_a,
+            "unicos_b": unicos_b,
+            "em_ambas": em_ambas,
+        },
     )
 
 
-# --- Excel ---------------------------------------------------------------------------------
+def lado_da_planilha(planilha: Planilha) -> Lado:
+    return Lado(planilha.nome, planilha.ocorrencias, len(planilha.sem_numero), len(planilha.vagos))
+
+
+# --- Excel -----------------------------------------------------------------------------------
+#
+# Mesma estrutura de cloudflare/src/nucleo/relatorio-comparacao.ts (o contrato confere os nomes
+# das abas e a quantidade de linhas de cada uma).
 
 CONTROLE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+CORES = {
+    "diverge": "F8CBAD",
+    "sugestao": "FFE699",
+    "equivalente": "C6E0B4",
+    "falta_a": "D9D9D9",
+    "falta_b": "D9D9D9",
+}
+DEFINICAO_STATUS = {
+    "divergente": "Ao menos um campo diverge depois de todas as camadas.",
+    "sugestao": "Sem divergência firme, mas com diferença que parece a mesma informação. "
+    "Precisa de validação.",
+    "ambiguo": "Número repetido com dados conflitantes numa das planilhas: não comparado.",
+    "incompleto": "Sem divergência, mas com campo vazio em um dos lados ou nos dois.",
+    "equivalente": "Todas as diferenças cobertas por regras de equivalência aprovadas.",
+    "igual": "Todos os campos iguais, exatamente ou após a normalização.",
+    "so_a": "Número que não aparece na outra planilha.",
+    "so_b": "Número que não aparece na outra planilha.",
+}
+DEFINICAO_CLASSE = {
+    "igual_exato": "Correspondência determinística: valores idênticos.",
+    "igual_normalizado": "Correspondência determinística: iguais ignorando acentos, maiúsculas, "
+    "pontuação e espaços repetidos.",
+    "equivalente": "Par de valores numa regra de equivalência aprovada (arquivo versionado).",
+    "sugestao": "Heurística: difere só por espaços, tem as mesmas partes em outra ordem, um "
+    "valor está contido no outro ou parece sigla do outro. Não é equivalência.",
+    "diverge": "Diferença que nenhuma camada explica.",
+    "falta_a": "Vazio na primeira planilha.",
+    "falta_b": "Vazio na segunda planilha.",
+    "vazio": "Vazio nas duas planilhas.",
+}
+
+
+def rotulo_status(s: str, a: str, b: str) -> str:
+    return {
+        "divergente": "Divergente",
+        "sugestao": "Sugestão de equivalência",
+        "ambiguo": "Ambíguo (repetido com dados conflitantes)",
+        "incompleto": "Incompleto (falta informação)",
+        "equivalente": "Equivalente por regra aprovada",
+        "igual": "Igual",
+        "so_a": f"Só em {a}",
+        "so_b": f"Só em {b}",
+    }[s]
+
+
+def rotulo_classe(c: str, a: str, b: str) -> str:
+    return {
+        "igual_exato": "Igual (exato)",
+        "igual_normalizado": "Igual após normalização",
+        "equivalente": "Equivalente (regra aprovada)",
+        "sugestao": "Sugestão heurística",
+        "diverge": "Diverge",
+        "falta_a": f"Falta em {a}",
+        "falta_b": f"Falta em {b}",
+        "vazio": "Vazio nas duas",
+    }[c]
+
+
+def rotulo_estrato(e: str, a: str, b: str) -> str:
+    return {
+        "divergente": "Divergente",
+        "sugestao": "Sugestão",
+        "igual": "Igual ou equivalente",
+        "so_a": f"Só em {a}",
+        "so_b": f"Só em {b}",
+    }[e]
+
+
+def nome_aba_valido(nome: str, usados: set[str]) -> str:
+    """O Excel não aceita []:*?/\\ no nome da aba e corta em 31 caracteres."""
+    base = (re.sub(r"[\[\]:*?/\\]", "-", nome).strip() or "Aba")[:31]
+    candidato, n = base, 2
+    while candidato.lower() in usados:
+        sufixo = f" ({n})"
+        candidato, n = base[: 31 - len(sufixo)] + sufixo, n + 1
+    usados.add(candidato.lower())
+    return candidato
+
+
+@dataclass
+class Numero:
+    valor: float
+    formato: str | None = None
+
+
+@dataclass
+class Formula:
+    texto: str
+    formato: str | None = None
+
+
+@dataclass
+class Aba:
+    nome: str
+    cabecalho: list[str]
+    linhas: list[list[object]] = field(default_factory=list)
+    larguras: list[int] = field(default_factory=list)
+    cores: list[list[str | None]] = field(default_factory=list)
+    negrito: set[int] = field(default_factory=set)
+    filtro: bool = False
+    listas: list[tuple[int, list[str]]] = field(default_factory=list)
+
+
+def _sem_virgula(texto: str) -> str:
+    return re.sub(r'[",]', " ", texto)
+
+
+def _pct(numerador: int, denominador: int) -> object:
+    return Numero(numerador / denominador, "0.0%") if denominador > 0 else ""
+
+
+def _descricao(ln: Linha) -> str:
+    if ln.item_a and "descricao" in ln.item_a.campos:
+        return ln.item_a.campos["descricao"]
+    if ln.item_b and "descricao" in ln.item_b.campos:
+        return ln.item_b.campos["descricao"]
+    return ""
+
+
+def letra_coluna(indice: int) -> str:
+    from openpyxl.utils import get_column_letter
+
+    return get_column_letter(indice + 1)
+
+
+def _aba_por_bem(
+    r: Resultado,
+    nome: str,
+    linhas: list[Linha],
+    extras_cab: list[str],
+    extras_larg: list[int],
+    extras_valores,
+    decisoes: list[str] | None,
+) -> Aba:
+    a, b = r.nome_a, r.nome_b
+    cab = ["Patrimônio", "Número atípico", "Descrição"]
+    larg = [16, 10, 50]
+    for c in r.campos:
+        cab += [f"{ROTULOS[c]} ({a})", f"{ROTULOS[c]} ({b})", f"Classe — {ROTULOS[c]}"]
+        larg += [28, 28, 20]
+    cab += [f"Linha {a}", f"Linha {b}"]
+    larg += [9, 9]
+    n_detalhe = len(cab)
+    decisao = ["Decisão", "Responsável", "Data", "Observação"] if decisoes else []
+    aba = Aba(
+        nome,
+        cab + extras_cab + decisao,
+        larguras=larg + extras_larg + ([24, 18, 12, 40] if decisoes else []),
+        filtro=True,
+        listas=[(n_detalhe + len(extras_cab), [_sem_virgula(d) for d in decisoes])]
+        if decisoes
+        else [],
+    )
+    for ln in linhas:
+        valores: list[object] = [ln.patrimonio, "sim" if ln.atipico else "", _descricao(ln)]
+        cores: list[str | None] = [None, None, None]
+        for c in r.campos:
+            cel = ln.celulas.get(c)
+            cor = CORES.get(cel.classe) if cel else None
+            valores += [
+                cel.a if cel else (ln.item_a.campos.get(c, "") if ln.item_a else ""),
+                cel.b if cel else (ln.item_b.campos.get(c, "") if ln.item_b else ""),
+                rotulo_classe(cel.classe, a, b) if cel else "",
+            ]
+            cores += [cor, cor, cor]
+        valores += [
+            Numero(ln.item_a.linha) if ln.item_a else "",
+            Numero(ln.item_b.linha) if ln.item_b else "",
+        ]
+        aba.linhas.append(valores + extras_valores(ln) + [""] * len(decisao))
+        aba.cores.append(cores)
+    return aba
+
+
+def montar_relatorio(r: Resultado, origens: dict[str, dict], impressao: str, gerado_em: str):
+    a, b, campos = r.nome_a, r.nome_b, r.campos
+
+    def por(*status: str) -> list[Linha]:
+        return [ln for ln in r.linhas if ln.status in status]
+
+    sem = ([], [], lambda ln: [])
+    divergencias = _aba_por_bem(
+        r,
+        "Divergências",
+        por("divergente"),
+        *sem,
+        [
+            f"Corrigir em {a}",
+            f"Corrigir em {b}",
+            "Corrigir nas duas",
+            "Equivalente (propor regra)",
+            "Analisar",
+        ],
+    )
+    sugestoes = _aba_por_bem(
+        r,
+        "Sugestões",
+        por("sugestao"),
+        ["Motivo da sugestão"],
+        [40],
+        lambda ln: [
+            "; ".join(
+                f"{ROTULOS[c]}: {ln.celulas[c].motivo}"
+                for c in campos
+                if c in ln.celulas and ln.celulas[c].classe == "sugestao"
+            )
+        ],
+        ["Aprovar equivalência", "Divergência real", "Analisar"],
+    )
+    incompletos = _aba_por_bem(
+        r,
+        "Incompletos",
+        por("incompleto"),
+        *sem,
+        [f"Completar em {a}", f"Completar em {b}", "Analisar"],
+    )
+    iguais = _aba_por_bem(
+        r,
+        "Iguais",
+        por("igual", "equivalente"),
+        ["Regra aplicada"],
+        [16],
+        lambda ln: [
+            ", ".join(
+                ln.celulas[c].regra for c in campos if c in ln.celulas and ln.celulas[c].regra
+            )
+        ],
+        None,
+    )
+
+    reps = {(x.lado, x.busca): x for x in r.repeticoes}
+    ambiguos = Aba(
+        "Ambíguos",
+        ["Patrimônio", "Planilha", "Linha", "Descrição"] + [ROTULOS[c] for c in campos] + ["Tipo"],
+        larguras=[16, 10, 9, 50] + [28] * len(campos) + [22],
+        filtro=True,
+    )
+    for ln in por("ambiguo"):
+        for lado, nome, item in (("a", a, ln.item_a), ("b", b, ln.item_b)):
+            rep = reps.get((lado, ln.busca))
+            for o in rep.ocorrencias if rep else ([item] if item else []):
+                tipo = (
+                    ("Repetição idêntica" if rep.tipo == "identica" else "Repetição conflitante")
+                    if rep
+                    else "Sem repetição"
+                )
+                ambiguos.linhas.append(
+                    [ln.patrimonio, nome, Numero(o.linha), o.campos.get("descricao", "")]
+                    + [o.campos.get(c, "") for c in campos]
+                    + [tipo]
+                )
+    em_ambas = {ln.busca for ln in r.linhas if ln.item_a and ln.item_b}
+    repeticoes = Aba(
+        "Repetições",
+        ["Planilha", "Patrimônio", "Tipo", "Ocorrências", "Linhas", "Nas duas planilhas"],
+        larguras=[10, 16, 14, 12, 30, 16],
+        filtro=True,
+        linhas=[
+            [
+                a if x.lado == "a" else b,
+                x.patrimonio,
+                "Idêntica" if x.tipo == "identica" else "Conflitante",
+                Numero(len(x.ocorrencias)),
+                ", ".join(str(o.linha) for o in x.ocorrencias),
+                "sim" if x.busca in em_ambas else "não",
+            ]
+            for x in r.repeticoes
+        ],
+    )
+
+    campos_so = ("descricao", "localizacao", "unidade", "situacao")
+
+    def aba_so(status: str, nome: str) -> Aba:
+        aba = Aba(
+            f"Só em {nome}",
+            ["Patrimônio", "Número atípico"]
+            + [ROTULOS[c] for c in campos_so]
+            + ["Linha", "Repetição"],
+            larguras=[16, 10, 60, 28, 28, 20, 9, 14],
+            filtro=True,
+        )
+        for ln in por(status):
+            item = ln.item_a if status == "so_a" else ln.item_b
+            rep = ln.repeticao_a if status == "so_a" else ln.repeticao_b
+            aba.linhas.append(
+                [ln.patrimonio, "sim" if ln.atipico else ""]
+                + [item.campos.get(c, "") for c in campos_so]
+                + [
+                    Numero(item.linha),
+                    "" if rep is None else ("Idêntica" if rep == "identica" else "Conflitante"),
+                ]
+            )
+        return aba
+
+    cab_amostra = ["Estrato", "População do estrato", "Patrimônio", "Situação atribuída"]
+    for c in campos:
+        cab_amostra += [f"{ROTULOS[c]} ({a})", f"{ROTULOS[c]} ({b})"]
+    cab_amostra += [f"Linha {a}", f"Linha {b}", "Conferência", "Observação"]
+    col_conf = letra_coluna(len(cab_amostra) - 2)
+    amostra = Aba(
+        "Amostra",
+        cab_amostra,
+        larguras=[20, 12, 16, 26] + [28, 28] * len(campos) + [9, 9, 14, 40],
+        filtro=True,
+        listas=[(len(cab_amostra) - 2, ["Correto", "Incorreto"])],
+    )
+    for estrato, populacao, ln in r.amostra:
+        linha = [
+            rotulo_estrato(estrato, a, b),
+            Numero(populacao),
+            ln.patrimonio,
+            rotulo_status(ln.status, a, b),
+        ]
+        for c in campos:
+            linha += [
+                ln.item_a.campos.get(c, "") if ln.item_a else "",
+                ln.item_b.campos.get(c, "") if ln.item_b else "",
+            ]
+        linha += [
+            Numero(ln.item_a.linha) if ln.item_a else "",
+            Numero(ln.item_b.linha) if ln.item_b else "",
+            "",
+            "",
+        ]
+        amostra.linhas.append(linha)
+
+    # Painel
+    painel = Aba(
+        "Painel",
+        ["Indicador", "Valor", "Numerador", "Denominador", "Definição"],
+        larguras=[46, 22, 14, 14, 90],
+    )
+
+    def secao(titulo: str) -> None:
+        painel.negrito.add(len(painel.linhas))
+        painel.linhas.append([titulo, "", "", "", ""])
+
+    def proxima() -> int:
+        return len(painel.linhas) + 2
+
+    col_decisao = letra_coluna(len(divergencias.cabecalho) - 4)
+    ultima_div = max(len(divergencias.linhas) + 1, 2)
+    secao("INDICADORES DE QUALIDADE")
+    for m in r.metricas:
+        if m.id == "divergencia_confirmada":
+            n = proxima()
+            painel.linhas.append(
+                [
+                    m.nome,
+                    Formula(f'IF(D{n}=0,"",C{n}/D{n})', "0.0%"),
+                    Formula(
+                        f"COUNTIF('Divergências'!{col_decisao}2:{col_decisao}{ultima_div},\"?*\")"
+                    ),
+                    Numero(m.denominador),
+                    m.definicao,
+                ]
+            )
+        else:
+            painel.linhas.append(
+                [
+                    m.nome,
+                    _pct(m.numerador or 0, m.denominador),
+                    Numero(m.numerador or 0),
+                    Numero(m.denominador),
+                    m.definicao,
+                ]
+            )
+    linha_acerto: dict[str, int] = {}
+    for e in ESTRATOS:
+        rotulo = rotulo_estrato(e, a, b)
+        n = proxima()
+        linha_acerto[e] = n
+        criterio = f'Amostra!$A:$A,"{rotulo}"'
+        painel.linhas.append(
+            [
+                f"Acerto na amostra — {rotulo}",
+                Formula(f'IF(D{n}=0,"",C{n}/D{n})', "0.0%"),
+                Formula(f'COUNTIFS({criterio},Amostra!${col_conf}:${col_conf},"Correto")'),
+                Formula(f'COUNTIFS({criterio},Amostra!${col_conf}:${col_conf},"?*")'),
+                "Proporção marcada como Correto entre os itens conferidos do estrato "
+                "(aba Amostra). Para divergentes, é a precisão estimada.",
+            ]
+        )
+    n_div = r.contagem["divergente"]
+    n_ig = r.contagem["igual"] + r.contagem["equivalente"]
+    p_div, p_ig = f"B{linha_acerto['divergente']}", f"B{linha_acerto['igual']}"
+    painel.linhas.append(
+        [
+            "Revocação estimada das divergências",
+            Formula(
+                f'IFERROR(({n_div}*{p_div})/(({n_div}*{p_div})+({n_ig}*(1-{p_ig}))),"")', "0.0%"
+            ),
+            "",
+            "",
+            "Divergências reais encontradas sobre as reais estimadas: (divergentes × precisão) ÷ "
+            "(divergentes × precisão + iguais × taxa de erro dos iguais). Exige conferir as duas "
+            "amostras.",
+        ]
+    )
+    painel.linhas.append(
+        [
+            "Impressão do resultado (SHA-256)",
+            impressao,
+            "",
+            "",
+            "Reprodutibilidade: as mesmas planilhas com as mesmas regras geram a mesma impressão.",
+        ]
+    )
+    painel.linhas.append(["", "", "", "", ""])
+    secao("SITUAÇÃO DOS BENS")
+    for s in STATUS:
+        painel.linhas.append(
+            [rotulo_status(s, a, b), Numero(r.contagem[s]), "", "", DEFINICAO_STATUS[s]]
+        )
+    painel.linhas.append(["", "", "", "", ""])
+    secao("CLASSES POR CAMPO (bens nas duas planilhas, exceto ambíguos)")
+    painel.negrito.add(len(painel.linhas))
+    painel.linhas.append(["Classe"] + [ROTULOS[c] for c in campos])
+    for k in CLASSES:
+        painel.linhas.append([rotulo_classe(k, a, b)] + [Numero(r.por_campo[c][k]) for c in campos])
+    painel.linhas.append(["", "", "", "", ""])
+    secao("VERIFICAÇÕES DE RECONCILIAÇÃO DOS TOTAIS")
+    for descricao, esperado, obtido, ok in r.verificacoes:
+        painel.linhas.append(
+            [descricao, "OK" if ok else "FALHA", Numero(esperado), Numero(obtido), ""]
+        )
+
+    # Metodologia
+    met = Aba("Metodologia", ["Item", "Valor"], larguras=[40, 110])
+
+    def item(chave: str, valor: object) -> None:
+        met.linhas.append([chave, "" if valor is None else str(valor)])
+
+    item("Ferramenta", "Central de Planilhas CGPH — conciliação de planilhas")
+    item("Versão das regras", VERSAO_REGRAS)
+    item(
+        "Regras de equivalência",
+        f"versão {r.versao_equivalencias} ({r.regras_equivalencia} regras aprovadas)",
+    )
+    item("Campos comparados", ", ".join(ROTULOS[c] for c in campos))
+    item("Semente da amostra", r.semente)
+    item("Amostra por estrato", r.amostra_por_estrato)
+    item("Gerado em", gerado_em)
+    item("Impressão do resultado (SHA-256)", impressao)
+    met.linhas.append(["", ""])
+    for nome, chave_itens in ((a, "itens_a"), (b, "itens_b")):
+        o = origens[nome]
+        item(f"{nome} — arquivo", o["arquivo"])
+        item(f"{nome} — tamanho (bytes)", o["tamanho"])
+        item(f"{nome} — SHA-256 do arquivo", o["sha256"])
+        item(f"{nome} — aba", o["aba"])
+        item(f"{nome} — linha do cabeçalho", o["linha_cabecalho"])
+        item(f"{nome} — colunas", o["colunas"])
+        item(f"{nome} — linhas com número", r.totais[chave_itens])
+    met.linhas.append(["", ""])
+    item(
+        "Cruzamento",
+        'Pelo número de patrimônio: sem zeros à esquerda e sem o sufixo ".0"; '
+        "demais números sem diferenciar acentos e maiúsculas.",
+    )
+    item(
+        "Repetições",
+        "Repetição idêntica (mesmos dados nos campos comparados) usa a primeira "
+        "linha; repetição conflitante torna o bem ambíguo e ele não é comparado.",
+    )
+    item(
+        "Número atípico",
+        "Número que não é formado só por dígitos (possível código interno, não um bem faltando).",
+    )
+    for k in CLASSES:
+        item(f"Classe: {rotulo_classe(k, a, b)}", DEFINICAO_CLASSE[k])
+    for s in STATUS:
+        item(f"Situação: {rotulo_status(s, a, b)}", DEFINICAO_STATUS[s])
+    item(
+        "Ordem das camadas",
+        "Determinística, equivalência aprovada, sugestão heurística, "
+        "divergência. Nenhuma sugestão é promovida automaticamente.",
+    )
+    met.linhas.append(["", ""])
+    item(
+        "Ressalva",
+        "Sugestões são indícios: só viram equivalência depois de aprovadas e "
+        "registradas no arquivo de regras.",
+    )
+    item(
+        "Ressalva",
+        "Uma divergência só é confirmada quando a decisão é registrada na aba Divergências.",
+    )
+    item(
+        "Ressalva",
+        "A unidade responsável, sozinha, não determina se um bem pertence ao acervo "
+        "histórico (RN72 pendente).",
+    )
+    item(
+        "Ressalva",
+        "Os valores mostrados são os originais das planilhas; a normalização é "
+        "usada só para comparar.",
+    )
+    item(
+        "Ressalva",
+        "A amostra estima a precisão por estrato; a revocação é aproximada e "
+        "depende de conferir também os iguais e os não correspondidos.",
+    )
+
+    return [
+        painel,
+        divergencias,
+        sugestoes,
+        incompletos,
+        ambiguos,
+        repeticoes,
+        iguais,
+        aba_so("so_a", a),
+        aba_so("so_b", b),
+        amostra,
+        met,
+    ]
 
 
 def _celula(planilha, valor: object, *, fonte=None, preenchimento=None):
     from openpyxl.cell import WriteOnlyCell
 
-    if isinstance(valor, str):
+    formato = None
+    if isinstance(valor, Numero):
+        valor, formato = valor.valor, valor.formato
+    elif isinstance(valor, Formula):
+        celula = WriteOnlyCell(planilha, value="=" + valor.texto)
+        celula.data_type = "f"
+        if valor.formato:
+            celula.number_format = valor.formato
+        if fonte is not None:
+            celula.font = fonte
+        return celula
+    elif isinstance(valor, str):
         valor = CONTROLE.sub("", valor)[:32767]
     celula = WriteOnlyCell(planilha, value=valor)
     if isinstance(valor, str):
         celula.data_type = "s"  # texto sempre: zeros à esquerda e "=..." nunca viram fórmula
+    if formato:
+        celula.number_format = formato
     if fonte is not None:
         celula.font = fonte
     if preenchimento is not None:
@@ -406,139 +1370,64 @@ def _celula(planilha, valor: object, *, fonte=None, preenchimento=None):
     return celula
 
 
-def gerar_excel(resultado: Resultado, saida: Path) -> None:
+def gravar_excel(abas: list[Aba], saida: Path) -> None:
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
-    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.datavalidation import DataValidation
 
     negrito = Font(bold=True)
     titulo = Font(bold=True, color="FFFFFF")
     fundo_titulo = PatternFill("solid", fgColor="1F4E8C")
-    destaque = PatternFill("solid", fgColor="FCE4B6")
-    a, b = resultado.a, resultado.b
+    preenchimentos = {cor: PatternFill("solid", fgColor=cor) for cor in set(CORES.values())}
     livro = Workbook(write_only=True)
-
-    def aba(nome: str, cabecalho: list[str], larguras: list[int]):
-        # O Excel não aceita []:*?/\ no nome da aba e corta em 31 caracteres.
-        planilha = livro.create_sheet(re.sub(r"[\[\]:*?/\\]", "-", nome)[:31])
-        for i, largura in enumerate(larguras, start=1):
-            planilha.column_dimensions[get_column_letter(i)].width = largura
+    usados: set[str] = set()
+    for aba in abas:
+        planilha = livro.create_sheet(nome_aba_valido(aba.nome, usados))
+        for i, largura in enumerate(aba.larguras):
+            planilha.column_dimensions[letra_coluna(i)].width = largura
         planilha.freeze_panes = "A2"
+        ultima = len(aba.linhas) + 1
+        if aba.filtro:
+            planilha.auto_filter.ref = f"A1:{letra_coluna(len(aba.cabecalho) - 1)}{ultima}"
+        for coluna, opcoes in aba.listas:
+            validacao = DataValidation(
+                type="list", formula1='"' + ",".join(opcoes) + '"', allow_blank=True
+            )
+            letra = letra_coluna(coluna)
+            validacao.add(f"{letra}2:{letra}{max(ultima, 2)}")
+            planilha.data_validations.append(validacao)
         planilha.append(
-            [_celula(planilha, t, fonte=titulo, preenchimento=fundo_titulo) for t in cabecalho]
+            [_celula(planilha, t, fonte=titulo, preenchimento=fundo_titulo) for t in aba.cabecalho]
         )
-        return planilha
-
-    # Resumo
-    resumo = aba("Resumo", ["Item", a.nome, b.nome], [42, 45, 45])
-
-    def linha(texto: str, va: object = "", vb: object = "", forte: bool = False) -> None:
-        fonte = negrito if forte else None
-        resumo.append(
-            [_celula(resumo, texto, fonte=fonte), _celula(resumo, va), _celula(resumo, vb)]
-        )
-
-    linha("Arquivo", a.arquivo, b.arquivo)
-    linha("Aba lida", a.aba, b.aba)
-    linha("Linha do cabeçalho", a.linha_cabecalho, b.linha_cabecalho)
-    for campo in CAMPOS:
-        linha(
-            f"Coluna usada para {ROTULOS[campo]}",
-            a.colunas.get(campo, "(não encontrada)"),
-            b.colunas.get(campo, "(não encontrada)"),
-        )
-    linha("")
-    linha("Linhas com dados", a.total_linhas, b.total_linhas)
-    linha("Bens com número (sem repetição)", len(a.itens), len(b.itens), forte=True)
-    linha("Linhas sem número de patrimônio", len(a.sem_numero), len(b.sem_numero))
-    linha("Linhas VAGO", len(a.vagos), len(b.vagos))
-    linha("Números repetidos (só a 1ª linha conta)", len(a.repetidos), len(b.repetidos))
-    linha("")
-    comuns = len(a.itens.keys() & b.itens.keys())
-    linha("Bens nas duas planilhas", comuns, comuns, forte=True)
-    linha(f"Só na {a.nome} / só na {b.nome}", len(resultado.so_a), len(resultado.so_b), forte=True)
-    linha("Bens com divergência", len(resultado.divergencias), "", forte=True)
-    for campo in resultado.comparados:
-        linha(f"  divergem em {ROTULOS[campo]}", resultado.por_campo[campo])
-    linha("Bens iguais nos campos comparados", resultado.iguais)
-    linha("")
-    linha("Campos comparados", ", ".join(ROTULOS[c] for c in resultado.comparados))
-    linha("Valor vazio conta como divergência", "sim" if resultado.incluir_vazios else "não")
-    linha(
-        "Regra",
-        "Cruzamento pelo número de patrimônio (zeros à esquerda e '.0' ignorados); "
-        "comparação sem diferenciar acentos, maiúsculas e pontuação.",
-    )
-    linha("Gerado em", datetime.now().strftime("%d/%m/%Y %H:%M"))
-
-    # Divergências
-    cab = ["Patrimônio", "Diverge em", f"Descrição ({a.nome})"]
-    larg = [16, 26, 50]
-    for campo in resultado.comparados:
-        cab += [f"{ROTULOS[campo]} ({a.nome})", f"{ROTULOS[campo]} ({b.nome})"]
-        larg += [32, 32]
-    cab += [f"Linha {a.nome}", f"Linha {b.nome}"]
-    larg += [10, 10]
-    div = aba("Divergências", cab, larg)
-    for d in resultado.divergencias:
-        celulas = [
-            _celula(div, d.a.patrimonio, fonte=negrito),
-            _celula(div, ", ".join(ROTULOS[c] for c in d.campos)),
-            _celula(div, d.a.campos.get("descricao", "")),
-        ]
-        for campo in resultado.comparados:
-            cor = destaque if campo in d.campos else None
-            celulas += [
-                _celula(div, d.a.campos.get(campo, ""), preenchimento=cor),
-                _celula(div, d.b.campos.get(campo, ""), preenchimento=cor),
-            ]
-        celulas += [_celula(div, d.a.linha), _celula(div, d.b.linha)]
-        div.append(celulas)
-
-    # Só em uma das planilhas
-    for planilha, itens in ((a, resultado.so_a), (b, resultado.so_b)):
-        so = aba(
-            f"Só na {planilha.nome}",
-            ["Patrimônio", "Descrição", "Localização", "Unidade", "Situação", "Linha"],
-            [16, 60, 32, 32, 22, 10],
-        )
-        for item in itens:
-            so.append(
-                [_celula(so, item.patrimonio, fonte=negrito)]
-                + [_celula(so, item.campos.get(c, "")) for c in CAMPOS[1:]]
-                + [_celula(so, item.linha)]
-            )
-
-    # Avisos de leitura
-    avisos = aba(
-        "Avisos", ["Planilha", "Aviso", "Patrimônio", "Linha", "Detalhe"], [16, 34, 18, 10, 40]
-    )
-    for planilha in (a, b):
-        for numero, linha_rep, linha_primeira in planilha.repetidos:
-            avisos.append(
+        for i, linha in enumerate(aba.linhas):
+            fonte = negrito if i in aba.negrito else None
+            cores = aba.cores[i] if i < len(aba.cores) else []
+            planilha.append(
                 [
-                    _celula(avisos, v)
-                    for v in (
-                        planilha.nome,
-                        "Número repetido",
-                        numero,
-                        linha_rep,
-                        f"primeira ocorrência na linha {linha_primeira}",
+                    _celula(
+                        planilha,
+                        valor,
+                        fonte=fonte,
+                        preenchimento=preenchimentos[cores[j]]
+                        if j < len(cores) and cores[j]
+                        else None,
                     )
+                    for j, valor in enumerate(linha)
                 ]
             )
-        for linha_sem in planilha.sem_numero:
-            avisos.append(
-                [
-                    _celula(avisos, v)
-                    for v in (planilha.nome, "Sem número de patrimônio", "", linha_sem, "")
-                ]
-            )
-        for linha_vago in planilha.vagos:
-            avisos.append([_celula(avisos, v) for v in (planilha.nome, "VAGO", "", linha_vago, "")])
-
     saida.parent.mkdir(parents=True, exist_ok=True)
     livro.save(saida)
+
+
+def origem_da_planilha(planilha: Planilha, caminho: Path) -> dict:
+    return {
+        "arquivo": planilha.arquivo,
+        "tamanho": caminho.stat().st_size,
+        "sha256": hashlib.sha256(caminho.read_bytes()).hexdigest(),
+        "aba": planilha.aba,
+        "linha_cabecalho": planilha.linha_cabecalho,
+        "colunas": "; ".join(f"{c}: {nome}" for c, nome in planilha.colunas.items()),
+    }
 
 
 # --- Linha de comando ----------------------------------------------------------------------
@@ -569,8 +1458,8 @@ def configurar_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParse
         "-o",
         "--saida",
         type=Path,
-        default=Path("divergencias.xlsx"),
-        help="Excel a gerar (padrão: divergencias.xlsx)",
+        default=Path("conciliacao.xlsx"),
+        help="Excel a gerar (padrão: conciliacao.xlsx)",
     )
     parser.add_argument(
         "--nome-a", help="nome curto da primeira planilha (padrão: CGPH)", default="CGPH"
@@ -592,9 +1481,19 @@ def configurar_parser(parser: argparse.ArgumentParser) -> argparse.ArgumentParse
         help="campos comparados (padrão: localizacao,unidade,situacao; pode incluir descricao)",
     )
     parser.add_argument(
-        "--incluir-vazios",
-        action="store_true",
-        help="contar como divergência quando um dos lados está vazio",
+        "--equivalencias",
+        type=Path,
+        help="arquivo JSON de regras de equivalência aprovadas (padrão: as embutidas, iguais a "
+        "contrato/equivalencias.json)",
+    )
+    parser.add_argument(
+        "--amostra",
+        type=int,
+        default=AMOSTRA_POR_ESTRATO_PADRAO,
+        help=f"itens sorteados por estrato para validação (padrão: {AMOSTRA_POR_ESTRATO_PADRAO})",
+    )
+    parser.add_argument(
+        "--semente", default=SEMENTE_PADRAO, help="semente do sorteio reprodutível da amostra"
     )
     return parser
 
@@ -616,20 +1515,52 @@ def executar(args: argparse.Namespace) -> int:
         b = ler_planilha(
             args.planilha_b, args.nome_b, aba=args.aba_b, colunas=_colunas_opcao(args.colunas_b)
         )
-        resultado = comparar(a, b, comparados=campos, incluir_vazios=args.incluir_vazios)
-        gerar_excel(resultado, args.saida)
+        equivalencias = EQUIVALENCIAS_PADRAO
+        if args.equivalencias:
+            try:
+                equivalencias = json.loads(args.equivalencias.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as erro:
+                raise ErroComparacao(f"Arquivo de equivalências inválido: {erro}") from erro
+        if args.amostra < 0:
+            raise ErroComparacao("--amostra deve ser zero ou positivo.")
+        comparados = tuple(c for c in campos if c in a.colunas and c in b.colunas)
+        resultado = conciliar(
+            lado_da_planilha(a),
+            lado_da_planilha(b),
+            campos=comparados,
+            equivalencias=equivalencias,
+            semente=args.semente,
+            amostra_por_estrato=args.amostra,
+        )
+        abas = montar_relatorio(
+            resultado,
+            {
+                a.nome: origem_da_planilha(a, args.planilha_a),
+                b.nome: origem_da_planilha(b, args.planilha_b),
+            },
+            resultado.impressao,
+            datetime.now().strftime("%d/%m/%Y %H:%M"),
+        )
+        gravar_excel(abas, args.saida)
     except ErroComparacao as erro:
         print(f"Erro: {erro}", file=sys.stderr)
         return 2
-    faltando = [ROTULOS[c] for c in campos if c not in resultado.comparados]
+    faltando = [ROTULOS[c] for c in campos if c not in comparados]
+    k = resultado.contagem
     print(
         f"{a.nome}: {len(a.itens)} bens (aba '{a.aba}', cabeçalho na linha {a.linha_cabecalho}). "
         f"{b.nome}: {len(b.itens)} bens (aba '{b.aba}', cabeçalho na linha {b.linha_cabecalho})."
     )
     print(
-        f"Nas duas: {len(a.itens.keys() & b.itens.keys())}. Só na {a.nome}: {len(resultado.so_a)}. "
-        f"Só na {b.nome}: {len(resultado.so_b)}. Com divergência: {len(resultado.divergencias)}."
+        f"Nas duas: {resultado.totais['em_ambas']}. Divergentes: {k['divergente']}. "
+        f"Sugestões: {k['sugestao']}. Ambíguos: {k['ambiguo']}. Incompletos: {k['incompleto']}. "
+        f"Iguais: {k['igual'] + k['equivalente']}. Só na {a.nome}: {k['so_a']}. "
+        f"Só na {b.nome}: {k['so_b']}."
     )
+    falhas = [d for d, _, _, ok in resultado.verificacoes if not ok]
+    if falhas:
+        print(f"Aviso: falha na reconciliação dos totais: {'; '.join(falhas)}.")
+    print(f"Impressão do resultado: {resultado.impressao}")
     if faltando:
         print(f"Aviso: não comparado por falta de coluna: {', '.join(faltando)}.")
     print(f"Arquivo gerado: {args.saida}")
@@ -640,7 +1571,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = configurar_parser(
         argparse.ArgumentParser(
             prog="comparar",
-            description="Compara duas planilhas de patrimônio e gera um Excel de divergências.",
+            description="Concilia duas planilhas de patrimônio e gera o relatório de conciliação.",
         )
     )
     return executar(parser.parse_args(argv))

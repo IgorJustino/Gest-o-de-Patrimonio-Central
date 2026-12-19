@@ -1,3 +1,4 @@
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import writeXlsxFile, { type SheetData } from "write-excel-file";
 
 const CONTROLE_XLSX = /[\x00-\x08\x0b\x0c\x0e-\x1f]/g;
@@ -20,6 +21,22 @@ export interface OpcoesExportacao {
  * tipadas explicitamente como texto (`String`), evitando interpretação de fórmulas e
  * preservando zeros à esquerda.
  */
+/** Célula numérica (opcionalmente formatada, ex.: "0.0%") ou fórmula escrita pelo próprio relatório. */
+export type CelulaEspecial = { numero: number; formato?: string } | { formula: string; formato?: string };
+
+function ehEspecial(valor: unknown): valor is CelulaEspecial {
+  return typeof valor === "object" && valor !== null && ("numero" in valor || "formula" in valor);
+}
+
+function montarCelula(valor: unknown): Record<string, unknown> {
+  if (ehEspecial(valor)) {
+    const formato = valor.formato ? { format: valor.formato } : {};
+    if ("formula" in valor) return { value: valor.formula.replace(/^=/, ""), type: "Formula", ...formato };
+    return { value: valor.numero, type: Number, ...formato };
+  }
+  return { value: limparTextoExportacao(valor), type: String };
+}
+
 export function montarPlanilha(
   cabecalho: string[],
   linhas: unknown[][],
@@ -34,20 +51,11 @@ export function montarPlanilha(
     const coresLinha = coresFundo?.[idxLinha];
     return linha.map((celula, idxCol) => {
       const cor = coresLinha?.[idxCol];
-      if (cor) {
-        return {
-          value: limparTextoExportacao(celula),
-          type: String,
-          backgroundColor: cor,
-        };
-      }
-      return {
-        value: limparTextoExportacao(celula),
-        type: String,
-      };
+      const base = montarCelula(celula);
+      return cor ? { ...base, backgroundColor: cor } : base;
     });
   });
-  return [linhaCab, ...linhasDados];
+  return [linhaCab, ...linhasDados] as SheetData;
 }
 
 /** Gera um arquivo `.xlsx` (Blob) com todas as células formatadas como texto. */
@@ -63,11 +71,18 @@ export async function gerarXlsx(
 export interface AbaXlsx {
   nome: string;
   cabecalho: string[];
+  /** Texto (sempre gravado como texto) ou CelulaEspecial. */
   linhas: unknown[][];
   larguras?: number[];
   coresFundo?: ReadonlyArray<ReadonlyArray<string | undefined>>;
   /** Linhas (índices de `linhas`) escritas em negrito. */
   negrito?: ReadonlySet<number>;
+  /** Filtro automático sobre o cabeçalho e os dados. */
+  filtro?: boolean;
+  /** Listas de opções (validação de dados) por coluna, índice a partir de 0. */
+  listas?: Array<{ coluna: number; opcoes: string[] }>;
+  /** Congela a primeira linha (padrão: sim). */
+  congelar?: boolean;
 }
 
 const COR_CABECALHO = "#1f4e8c";
@@ -87,8 +102,75 @@ export function nomesAbasValidos(nomes: string[]): string[] {
   });
 }
 
-/** Gera um `.xlsx` com várias abas; todas as células são texto, com cabeçalho destacado. */
+/** Letra da coluna (0 → A, 26 → AA). */
+export function letraColuna(indice: number): string {
+  let n = indice + 1;
+  let s = "";
+  while (n > 0) {
+    const r = (n - 1) % 26;
+    s = String.fromCharCode(65 + r) + s;
+    n = Math.floor((n - 1) / 26);
+  }
+  return s;
+}
+
+function escaparXml(texto: string): string {
+  return texto.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+/**
+ * O `write-excel-file` não grava filtro automático nem validação de dados: acrescenta-os ao
+ * XML de cada aba (na ordem exigida pelo esquema: autoFilter e dataValidations após sheetData).
+ */
+function acrescentarExtras(bytes: Uint8Array, abas: AbaXlsx[], nomes: string[]): Uint8Array {
+  const arquivos = unzipSync(bytes);
+  const nomesDefinidos: string[] = [];
+  abas.forEach((aba, i) => {
+    const caminho = `xl/worksheets/sheet${i + 1}.xml`;
+    const xmlOriginal = arquivos[caminho];
+    if (!xmlOriginal) return;
+    let xml = strFromU8(xmlOriginal);
+    if (i > 0) xml = xml.replace(' tabSelected="1"', "");
+    const ultima = aba.linhas.length + 1;
+    let extra = "";
+    if (aba.filtro) {
+      const ref = `A1:${letraColuna(aba.cabecalho.length - 1)}${ultima}`;
+      extra += `<autoFilter ref="${ref}"/>`;
+      const absoluto = ref.replace(/([A-Z]+)(\d+)/g, "$$$1$$$2");
+      nomesDefinidos.push(
+        `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">'${escaparXml(nomes[i]!.replace(/'/g, "''"))}'!${absoluto}</definedName>`,
+      );
+    }
+    const listas = (aba.listas ?? []).filter((l) => l.opcoes.length > 0);
+    if (listas.length > 0) {
+      extra += `<dataValidations count="${listas.length}">`;
+      for (const l of listas) {
+        const col = letraColuna(l.coluna);
+        const opcoes = l.opcoes.map((o) => o.replace(/[",]/g, " ")).join(",");
+        extra +=
+          `<dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="${col}2:${col}${Math.max(ultima, 2)}">` +
+          `<formula1>"${escaparXml(opcoes)}"</formula1></dataValidation>`;
+      }
+      extra += "</dataValidations>";
+    }
+    if (extra) xml = xml.replace("</sheetData>", `</sheetData>${extra}`);
+    arquivos[caminho] = strToU8(xml);
+  });
+  if (nomesDefinidos.length > 0 && arquivos["xl/workbook.xml"]) {
+    const wb = strFromU8(arquivos["xl/workbook.xml"]).replace(
+      /<definedNames\/>|<definedNames>([\s\S]*?)<\/definedNames>/,
+      (_m, dentro: string | undefined) => `<definedNames>${dentro ?? ""}${nomesDefinidos.join("")}</definedNames>`,
+    );
+    arquivos["xl/workbook.xml"] = strToU8(wb);
+  }
+  // Pastas vazias do zip original (ex.: "xl/media/") não são necessárias.
+  for (const nome of Object.keys(arquivos)) if (nome.endsWith("/")) delete arquivos[nome];
+  return zipSync(arquivos, { level: 6 });
+}
+
+/** Gera um `.xlsx` com várias abas; texto é sempre texto, com cabeçalho destacado. */
 export async function gerarXlsxAbas(abas: AbaXlsx[]): Promise<Blob> {
+  const nomes = nomesAbasValidos(abas.map((a) => a.nome));
   const dados = abas.map((aba) => {
     const [cab, ...resto] = montarPlanilha(aba.cabecalho, aba.linhas, { coresFundo: aba.coresFundo });
     const cabecalho = cab!.map((celula) => ({
@@ -102,9 +184,13 @@ export async function gerarXlsxAbas(abas: AbaXlsx[]): Promise<Blob> {
     );
     return [cabecalho, ...linhas] as SheetData;
   });
-  return writeXlsxFile(dados, {
-    sheets: nomesAbasValidos(abas.map((a) => a.nome)),
+  const blob = await writeXlsxFile(dados, {
+    sheets: nomes,
     columns: abas.map((aba) => (aba.larguras ?? aba.cabecalho.map(() => 20)).map((width) => ({ width }))),
     stickyRowsCount: 1,
+  });
+  const bytes = acrescentarExtras(new Uint8Array(await blob.arrayBuffer()), abas, nomes);
+  return new Blob([bytes as BlobPart], {
+    type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
   });
 }

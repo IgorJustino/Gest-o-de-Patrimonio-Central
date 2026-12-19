@@ -3,6 +3,8 @@ WORKDIR /build/cloudflare
 COPY cloudflare/package*.json ./
 RUN npm ci
 COPY cloudflare/ ./
+# Regras de equivalência versionadas, embutidas no relatório de conciliação.
+COPY contrato/ ../contrato/
 RUN npm run build
 
 FROM python:3.12-slim

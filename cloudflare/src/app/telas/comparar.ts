@@ -6,7 +6,15 @@ import {
   type StatusLinha,
 } from "../../nucleo/comparacao.js";
 import { gerarXlsx, gerarXlsxAbas } from "../../nucleo/exportacao.js";
-import { montarRelatorioComparacao } from "../../nucleo/relatorio-comparacao.js";
+import equivalencias from "../../../../contrato/equivalencias.json";
+import {
+  conciliar,
+  impressaoResultado,
+  type ConjuntoEquivalencias,
+  type LadoConciliacao,
+} from "../../nucleo/conciliacao.js";
+import { montarRelatorioConciliacao, type OrigemPlanilha } from "../../nucleo/relatorio-comparacao.js";
+import type { Retrato } from "../../tipos.js";
 import { semAcento } from "../../nucleo/normalizacao.js";
 import { CAMPOS, type CampoComparavel } from "../../tipos.js";
 import {
@@ -210,6 +218,36 @@ function renderizarColunaDiferencas(
     el("span", { classe: `cmp-ponto ${pontoClasse}` }),
     `Só em ${sigla}`,
   );
+}
+
+function retratoAtual(ctx: ContextoApp, fonte: string): Retrato | null {
+  const atual = ctx.estado.fontes.find((f) => f.id === fonte)?.atual;
+  return atual ? ctx.retratos.obterRetrato(fonte, atual.id) : null;
+}
+
+function ladoDoRetrato(retrato: Retrato, nome: string): LadoConciliacao {
+  const ignoradas = retrato.ignoradas ?? [];
+  return {
+    nome,
+    itens: retrato.itens.map((i) => ({ patrimonio: i.patrimonio, busca: i.busca, campos: i.campos, linha: i.linha })),
+    semNumero: ignoradas.filter((x) => x.motivo === "sem_numero").length,
+    vagos: ignoradas.filter((x) => x.motivo === "vago").length,
+  };
+}
+
+function origemDoRetrato(ctx: ContextoApp, retrato: Retrato): OrigemPlanilha {
+  const fonte = ctx.estado.fontes.find((f) => f.id === retrato.fonte);
+  const colunas = Object.entries(fonte?.colunas ?? {})
+    .map(([campo, nomes]) => `${campo}: ${(nomes ?? []).join(" | ")}`)
+    .join("; ");
+  return {
+    arquivo: retrato.arquivo.nome,
+    tamanho: retrato.arquivo.tamanho,
+    sha256: retrato.arquivo.sha256,
+    aba: retrato.aba ?? "(CSV)",
+    linhaCabecalho: retrato.linhaCabecalho,
+    colunas: colunas || "detecção automática por sinônimos",
+  };
 }
 
 async function baixarXlsx(
@@ -560,26 +598,35 @@ export function renderizarComparar(container: HTMLElement, ctx: ContextoApp): vo
 
     const btnRelatorio = el("button", {
       classe: "compacto",
-      texto: "Baixar relatório completo (Excel)",
+      texto: "Baixar relatório de conciliação (Excel)",
       attrs: {
         type: "button",
-        title: "Resumo, divergências e os itens que só estão em cada planilha, em abas separadas",
+        title: "Painel de indicadores, divergências, sugestões, repetições, amostra para validação e metodologia",
       },
     });
     btnRelatorio.addEventListener("click", async () => {
       btnRelatorio.disabled = true;
       btnRelatorio.textContent = "Gerando relatório...";
       try {
-        const abas = montarRelatorioComparacao(comp, {
-          nomeA: siglaA,
-          nomeB: siglaB,
+        const retratoA = retratoAtual(ctx, a);
+        const retratoB = retratoAtual(ctx, b);
+        if (!retratoA || !retratoB) throw new Error("Planilha ainda não carregada. Recarregue a página.");
+        const resultado = conciliar(ladoDoRetrato(retratoA, siglaA), ladoDoRetrato(retratoB, siglaB), {
           campos: camposAtuais,
+          equivalencias: equivalencias as ConjuntoEquivalencias,
+        });
+        const abas = montarRelatorioConciliacao(resultado, {
+          origemA: origemDoRetrato(ctx, retratoA),
+          origemB: origemDoRetrato(ctx, retratoB),
+          impressao: await impressaoResultado(resultado),
           geradoEm: new Date().toLocaleString("pt-BR"),
         });
-        baixarBlob(`divergencias-${a}-${b}.xlsx`, await gerarXlsxAbas(abas));
+        baixarBlob(`conciliacao-${a}-${b}.xlsx`, await gerarXlsxAbas(abas));
+      } catch (erro) {
+        ctx.tratarErro(erro, areaResultado);
       } finally {
         btnRelatorio.disabled = false;
-        btnRelatorio.textContent = "Baixar relatório completo (Excel)";
+        btnRelatorio.textContent = "Baixar relatório de conciliação (Excel)";
       }
     });
 

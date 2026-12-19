@@ -14,7 +14,7 @@ import {
   type SituacaoPosto,
 } from "../../nucleo/lista-acervo.js";
 import { semAcento } from "../../nucleo/normalizacao.js";
-import { infoPosto } from "../../nucleo/postos-info.js";
+import { DEPENDENCIAS, dependenciaArquivo, infoPosto, type Dependencia } from "../../nucleo/postos-info.js";
 import { normalizarNumero } from "../../nucleo/versoes-acervo.js";
 import type { FiltroAcervo } from "../rotas.js";
 import { CAMPOS_BUSCA } from "./painel-acervo.js";
@@ -138,11 +138,14 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: FiltroAce
   let busca = inicial.q ?? "";
   let campoBusca = CAMPOS_BUSCA.some(([v]) => v === inicial.campo) ? inicial.campo! : "tudo";
   let paisEscolhido = inicial.pais ?? "";
+  let depEscolhida = DEPENDENCIAS.find((d) => d === inicial.dep) ?? "";
+  const depArquivo = lista.arquivos.map((a) => dependenciaArquivo(a.caminho));
+  const depDe = (item: ItemLista): Dependencia => depArquivo[item.a] ?? "Outras";
   let buscaPostos = "";
   let pagina = 1;
   let colunaItens: number | null = null;
   let ascItens = true;
-  if (inicial.posto || inicial.q || inicial.pais) prefs.visao = "itens";
+  if (inicial.posto || inicial.q || inicial.pais || inicial.dep) prefs.visao = "itens";
   const salvarUi = () => gravar(CHAVE_UI, prefs);
 
   // Fotos do AHAR, quando carregadas: cruza pelo nome do posto.
@@ -529,8 +532,23 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: FiltroAce
       if (p === paisEscolhido) o.selected = true;
       seletorPais.appendChild(o);
     }
+    const contaDep = new Map<string, number>();
+    for (const item of lista.itens) contaDep.set(depDe(item), (contaDep.get(depDe(item)) ?? 0) + 1);
+    const seletorDep = el("select", { attrs: { "aria-label": "Dependência", title: "Filtra pela planilha: chancelaria, residência, centro cultural…" } }) as HTMLSelectElement;
+    seletorDep.appendChild(el("option", { texto: "Todas as dependências", attrs: { value: "" } }));
+    for (const d of DEPENDENCIAS) {
+      if (!contaDep.get(d)) continue;
+      const o = el("option", { texto: `${d} (${formatarNumero(contaDep.get(d)!)})`, attrs: { value: d } });
+      if (d === depEscolhida) o.selected = true;
+      seletorDep.appendChild(o);
+    }
+    seletorDep.addEventListener("change", () => {
+      depEscolhida = seletorDep.value as Dependencia | "";
+      pagina = 1;
+      tabela();
+    });
     const area = el("div");
-    painel.append(el("div", { classe: "fotos-toolbar" }, onde, campo, seletorPais, seletor), area);
+    painel.append(el("div", { classe: "fotos-toolbar" }, onde, campo, seletorDep, seletorPais, seletor), area);
     onde.addEventListener("change", () => {
       campoBusca = onde.value;
       pagina = 1;
@@ -581,6 +599,7 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: FiltroAce
         const posto = lista.arquivos[item.a]?.posto || "(sem posto)";
         if (postoEscolhido && posto !== postoEscolhido) return;
         if (paisEscolhido && (paisDe(posto) || "(não identificado)") !== paisEscolhido) return;
+        if (depEscolhida && depDe(item) !== depEscolhida) return;
         if (termos.length) {
           const t = textoDoCampo(item, i);
           if (campoBusca === "numero" ? !t.includes(numeroBuscado) : !termos.every((x) => t.includes(x))) return;
@@ -609,6 +628,7 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: FiltroAce
         busca = "";
         postoEscolhido = "";
         paisEscolhido = "";
+        depEscolhida = "";
         pagina = 1;
         desenhar();
       });
@@ -619,11 +639,13 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: FiltroAce
         const blob = await gerarXlsxAbas([
           {
             nome: "Itens",
-            cabecalho: ["Posto", ...lista.colunas.map((c) => c.titulo), "Planilha", "Linha", "Abrir"],
+            cabecalho: ["Posto", "País", "Dependência", ...lista.colunas.map((c) => c.titulo), "Planilha", "Linha", "Abrir"],
             linhas: itens.map((item) => {
               const arq = lista.arquivos[item.a];
               return [
                 arq?.posto ?? "",
+                paisDe(arq?.posto ?? ""),
+                depDe(item),
                 ...item.v.map((v) => (typeof v === "number" ? { numero: v } : (v ?? ""))),
                 arq ? nomeArquivo(arq.caminho) : "",
                 { numero: item.l },
@@ -645,9 +667,9 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: FiltroAce
             {},
             el("strong", { texto: formatarNumero(itens.length) }),
             ` ${itens.length === 1 ? "item" : "itens"}`,
-            postoEscolhido ? ` em ${postoEscolhido}` : ` em ${formatarNumero(new Set(itens.map((i) => lista.arquivos[i.a]?.posto)).size)} postos${paisEscolhido ? ` (${paisEscolhido})` : ""}`,
+            postoEscolhido ? ` em ${postoEscolhido}` : ` em ${formatarNumero(new Set(itens.map((i) => lista.arquivos[i.a]?.posto)).size)} postos${[paisEscolhido, depEscolhida].filter(Boolean).length ? ` (${[paisEscolhido, depEscolhida].filter(Boolean).join(", ")})` : ""}`,
           ),
-          el("span", { classe: "acoes" }, itens.length ? excel : null, busca || postoEscolhido || paisEscolhido ? limpar : null),
+          el("span", { classe: "acoes" }, itens.length ? excel : null, busca || postoEscolhido || paisEscolhido || depEscolhida ? limpar : null),
         ),
       );
       if (itens.length === 0) {
@@ -703,7 +725,7 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: FiltroAce
           el(
             "tr",
             {},
-            el("td", {}, posto, el("div", { classe: "fotos-sub", texto: [paisDe(arq?.posto ?? ""), `linha ${item.l}`].filter(Boolean).join(" · ") })),
+            el("td", {}, posto, el("div", { classe: "fotos-sub", texto: [depDe(item), paisDe(arq?.posto ?? ""), `linha ${item.l}`].filter(Boolean).join(" · ") })),
             ...celulas,
             el(
               "td",

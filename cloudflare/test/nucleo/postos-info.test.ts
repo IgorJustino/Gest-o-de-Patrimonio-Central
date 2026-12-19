@@ -18,3 +18,18 @@ describe("informações do posto pelo nome da pasta", () => {
     expect(nomes.filter((n) => !infoPosto(n).pais)).toEqual([]);
   });
 });
+
+import { dependenciaArquivo } from "../../src/nucleo/postos-info.js";
+describe("dependência pelo nome da planilha", () => {
+  it("reconhece chancelaria, residência e centro cultural", () => {
+    expect(dependenciaArquivo("Postos/Roma (E)/Patrim_Roma_E_Chancelaria.xlsx")).toBe("Chancelaria");
+    expect(dependenciaArquivo("Postos/Lisboa (E)/Patrim_Lisboa_e_residencia.xlsx")).toBe("Residência");
+    expect(dependenciaArquivo("Postos/Moscou (E)/RES - INVENTÁRIO 1.xlsx")).toBe("Residência");
+    expect(dependenciaArquivo("Postos/Moscou (E)/CH - INVENTÁRIO 1.xlsx")).toBe("Chancelaria");
+    expect(dependenciaArquivo("Patrim_Mexico_E_CCBM.xlsx")).toBe("Centro cultural");
+    expect(dependenciaArquivo("Patrim_buenos_aires_e_CCBA.xlsx")).toBe("Centro cultural");
+    expect(dependenciaArquivo("Patrim_maputo_e_centro_cultural.xlsx")).toBe("Centro cultural");
+    expect(dependenciaArquivo("Patrim_assuncao_e_ceb.xlsx")).toBe("Centro cultural");
+    expect(dependenciaArquivo("Patrim_nova_york_d.xlsx")).toBe("Outras");
+  });
+});

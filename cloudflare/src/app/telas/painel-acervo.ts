@@ -1,6 +1,6 @@
 // Painel do acervo nos postos: quem tem mais acervo, quem não tem nada, quantos postos e itens há
 // em cada país, e uma pesquisa rápida por número de patrimônio, local, país ou posto.
-import { infoPosto, ROTULO_TIPO_POSTO } from "../../nucleo/postos-info.js";
+import { DEPENDENCIAS, dependenciaArquivo, infoPosto, ROTULO_TIPO_POSTO } from "../../nucleo/postos-info.js";
 import { semAcento } from "../../nucleo/normalizacao.js";
 import { lerLocal } from "../armazem-local.js";
 import { cabecalhoPagina, el, formatarNumero, limparElemento } from "../dom.js";
@@ -46,6 +46,8 @@ export async function renderizarPainelAcervo(container: HTMLElement, ctx: Contex
   const com = postos.filter((p) => p.itens > 0).sort((a, b) => b.itens - a.itens);
   const sem = postos.filter((p) => p.itens === 0);
   const totalItens = postos.reduce((s, p) => s + p.itens, 0);
+  const porDep = new Map<string, number>();
+  for (const a of lista.arquivos) if (a.itens) porDep.set(dependenciaArquivo(a.caminho), (porDep.get(dependenciaArquivo(a.caminho)) ?? 0) + a.itens);
 
   // País → postos e itens
   const paises = new Map<string, { pais: string; postos: number; comAcervo: number; itens: number; nomes: string[] }>();
@@ -162,7 +164,22 @@ export async function renderizarPainelAcervo(container: HTMLElement, ctx: Contex
         kpi("Países", [...paises.values()].filter((r) => r.pais !== "(não identificado)").length, `${listaPaises.filter((r) => r.itens > 0).length} com acervo`),
       ),
     ),
-    el("section", { classe: "painel" }, el("h2", { texto: "Pesquisar no acervo" }), form),
+    el(
+      "section",
+      { classe: "painel" },
+      el("h2", { texto: "Pesquisar no acervo" }),
+      form,
+      el(
+        "p",
+        { classe: "suave" },
+        "Por dependência: ",
+        ...DEPENDENCIAS.flatMap((d, i) => {
+          const n = porDep.get(d) ?? 0;
+          if (!n) return [];
+          return [i ? " · " : "", el("a", { texto: `${d} ${formatarNumero(n)}`, attrs: { href: linkAcervo({ dep: d }) } })];
+        }),
+      ),
+    ),
     el(
       "div",
       { classe: "painel-grade" },

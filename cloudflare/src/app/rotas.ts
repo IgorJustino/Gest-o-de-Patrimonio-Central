@@ -27,6 +27,8 @@ export interface FiltroAcervo {
   /** Onde procurar o texto: tudo, numero, descricao, local, posto ou pais. */
   campo?: string;
   pais?: string;
+  /** Chancelaria, Residência, Centro cultural ou Outras. */
+  dep?: string;
 }
 
 export type Rota =
@@ -132,7 +134,7 @@ export function analisarHash(hashBruto: string): Rota {
   if (caminho === "/postos/acervo") {
     const params = new URLSearchParams(queryBruta);
     const rota: { tela: "postos-acervo" } & FiltroAcervo = { tela: "postos-acervo" };
-    for (const k of ["posto", "q", "campo", "pais"] as const) {
+    for (const k of ["posto", "q", "campo", "pais", "dep"] as const) {
       const v = params.get(k)?.trim();
       if (v) rota[k] = v;
     }
@@ -191,7 +193,7 @@ export function analisarHash(hashBruto: string): Rota {
 
 export function linkAcervo(f: FiltroAcervo = {}): string {
   const params = new URLSearchParams();
-  for (const k of ["posto", "q", "campo", "pais"] as const) if (f[k]) params.set(k, f[k]!);
+  for (const k of ["posto", "q", "campo", "pais", "dep"] as const) if (f[k]) params.set(k, f[k]!);
   return params.size ? `#/postos/acervo?${params}` : "#/postos/acervo";
 }
 

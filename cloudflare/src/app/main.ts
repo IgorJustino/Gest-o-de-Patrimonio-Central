@@ -266,7 +266,7 @@ async function renderizarRota(): Promise<void> {
       renderizarFotos(conteudo, ctx, rota.filtro);
       break;
     case "postos-acervo":
-      void renderizarAcervo(conteudo, ctx, { posto: rota.posto, q: rota.q, campo: rota.campo, pais: rota.pais });
+      void renderizarAcervo(conteudo, ctx, { posto: rota.posto, q: rota.q, campo: rota.campo, pais: rota.pais, dep: rota.dep });
       break;
   }
 }

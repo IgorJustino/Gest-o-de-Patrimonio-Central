@@ -248,3 +248,15 @@ export function infoPosto(nome: string): InfoPosto {
   const tipo: TipoPosto = sigla in ROTULO_TIPO_POSTO ? sigla : "";
   return { cidade, pais: PAIS_POR_CIDADE.get(semAcento(cidade)) ?? "", tipo, situacao };
 }
+
+export type Dependencia = "Chancelaria" | "Residência" | "Centro cultural" | "Outras";
+export const DEPENDENCIAS: Dependencia[] = ["Chancelaria", "Residência", "Centro cultural", "Outras"];
+
+/** Dependência da planilha pelo nome do arquivo (Patrim_roma_e_chancelaria.xlsx, RES - INVENTÁRIO.xlsx…). */
+export function dependenciaArquivo(caminho: string): Dependencia {
+  const nome = semAcento(caminho.split("/").pop() ?? caminho).replace(/[_.\-()]/g, " ");
+  if (/chancel|^ch |\bch\b/.test(nome)) return "Chancelaria";
+  if (/resid|^res |\bres\b/.test(nome)) return "Residência";
+  if (/cultural|centro|\bcc[a-z]{0,4}\b|\bceb\b|\bcceb\b|\bicb\b/.test(nome)) return "Centro cultural";
+  return "Outras";
+}

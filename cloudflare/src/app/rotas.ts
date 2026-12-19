@@ -1,4 +1,7 @@
 export type NomeTela =
+  | "inicio"
+  | "cgph"
+  | "cpat"
   | "entrar"
   | "buscar"
   | "patrimonio"
@@ -14,9 +17,22 @@ export type NomeTela =
   | "postos"
   | "postos-fotos"
   | "postos-acervo"
+  | "postos-painel"
+  | "postos-versoes"
   | "postos-consolidar";
 
+export interface FiltroAcervo {
+  posto?: string;
+  q?: string;
+  /** Onde procurar o texto: tudo, numero, descricao, local, posto ou pais. */
+  campo?: string;
+  pais?: string;
+}
+
 export type Rota =
+  | { tela: "inicio" }
+  | { tela: "cgph" }
+  | { tela: "cpat" }
   | { tela: "entrar" }
   | { tela: "buscar" }
   | { tela: "patrimonio"; busca: string }
@@ -40,7 +56,9 @@ export type Rota =
   | { tela: "planilhas" }
   | { tela: "postos" }
   | { tela: "postos-fotos"; filtro?: string }
-  | { tela: "postos-acervo"; posto?: string; q?: string }
+  | ({ tela: "postos-acervo" } & FiltroAcervo)
+  | { tela: "postos-painel" }
+  | { tela: "postos-versoes" }
   | { tela: "postos-consolidar" };
 
 function inteiroPositivo(valor: string | null): number | undefined {
@@ -65,7 +83,12 @@ export function analisarHash(hashBruto: string): Rota {
   const caminho = caminhoBruto.replace(/\/+$/, "") || "/";
 
   if (caminho === "/entrar") return { tela: "entrar" };
-  if (caminho === "/" || caminho === "") return { tela: "buscar" };
+  if (caminho === "/" || caminho === "") return { tela: "inicio" };
+  if (caminho === "/buscar") return { tela: "buscar" };
+  if (caminho === "/cgph") return { tela: "cgph" };
+  if (caminho === "/cpat") return { tela: "cpat" };
+  if (caminho === "/postos/painel") return { tela: "postos-painel" };
+  if (caminho === "/postos/versoes") return { tela: "postos-versoes" };
   if (caminho === "/comparar") {
     const params = new URLSearchParams(queryBruta);
     const rota: Rota = { tela: "comparar" };
@@ -108,11 +131,11 @@ export function analisarHash(hashBruto: string): Rota {
   }
   if (caminho === "/postos/acervo") {
     const params = new URLSearchParams(queryBruta);
-    const rota: { tela: "postos-acervo"; posto?: string; q?: string } = { tela: "postos-acervo" };
-    const posto = params.get("posto")?.trim();
-    const q = params.get("q")?.trim();
-    if (posto) rota.posto = posto;
-    if (q) rota.q = q;
+    const rota: { tela: "postos-acervo" } & FiltroAcervo = { tela: "postos-acervo" };
+    for (const k of ["posto", "q", "campo", "pais"] as const) {
+      const v = params.get(k)?.trim();
+      if (v) rota[k] = v;
+    }
     return rota;
   }
   if (caminho === "/carga") return { tela: "carga" };
@@ -164,6 +187,12 @@ export function analisarHash(hashBruto: string): Rota {
   }
 
   return { tela: "buscar" };
+}
+
+export function linkAcervo(f: FiltroAcervo = {}): string {
+  const params = new URLSearchParams();
+  for (const k of ["posto", "q", "campo", "pais"] as const) if (f[k]) params.set(k, f[k]!);
+  return params.size ? `#/postos/acervo?${params}` : "#/postos/acervo";
 }
 
 export function linkPatrimonio(busca: string): string {

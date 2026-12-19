@@ -33,7 +33,7 @@ export async function renderizarPatrimonio(
   const btnVoltar = el("a", {
     classe: "botao secundario compacto",
     texto: "← Voltar para busca",
-    attrs: { href: "#/" },
+    attrs: { href: "#/buscar" },
   });
 
   container.appendChild(

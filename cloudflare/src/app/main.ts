@@ -24,6 +24,9 @@ import { renderizarConsolidar } from "./telas/consolidar.js";
 import { renderizarFotos } from "./telas/fotos.js";
 import { renderizarPostos } from "./telas/postos.js";
 import { renderizarAcervo } from "./telas/acervo.js";
+import { renderizarCgph, renderizarCpat, renderizarInicio } from "./telas/departamentos.js";
+import { renderizarPainelAcervo } from "./telas/painel-acervo.js";
+import { renderizarVersoes } from "./telas/versoes.js";
 
 const CHAVE_TEMA = "central-tema";
 
@@ -99,6 +102,7 @@ function atualizarResumoSidebar(estado: Estado | null): void {
 function atualizarNavegacao(tela: NomeTela): void {
   let ativa = tela;
   if (tela === "patrimonio") ativa = "buscar";
+  if (tela === "postos-painel" || tela === "postos-versoes") ativa = "postos";
   if (tela === "bem") ativa = "cadastro";
   if (tela === "postos-fotos" || tela === "postos-consolidar" || tela === "postos-acervo") ativa = "postos";
   for (const link of navegacao.querySelectorAll("a[data-rota]")) {
@@ -201,6 +205,21 @@ async function renderizarRota(): Promise<void> {
   const ctx = criarContexto();
 
   switch (rota.tela) {
+    case "inicio":
+      renderizarInicio(conteudo, ctx);
+      break;
+    case "cgph":
+      renderizarCgph(conteudo, ctx);
+      break;
+    case "cpat":
+      renderizarCpat(conteudo, ctx);
+      break;
+    case "postos-painel":
+      void renderizarPainelAcervo(conteudo, ctx);
+      break;
+    case "postos-versoes":
+      void renderizarVersoes(conteudo, ctx);
+      break;
     case "buscar": {
       const inicial = buscaPendente;
       buscaPendente = undefined;
@@ -247,7 +266,7 @@ async function renderizarRota(): Promise<void> {
       renderizarFotos(conteudo, ctx, rota.filtro);
       break;
     case "postos-acervo":
-      void renderizarAcervo(conteudo, ctx, { posto: rota.posto, q: rota.q });
+      void renderizarAcervo(conteudo, ctx, { posto: rota.posto, q: rota.q, campo: rota.campo, pais: rota.pais });
       break;
   }
 }
@@ -255,7 +274,7 @@ async function renderizarRota(): Promise<void> {
 formBuscaGlobal.addEventListener("submit", (e) => {
   e.preventDefault();
   buscaPendente = inputBuscaGlobal.value;
-  irPara("#/");
+  irPara("#/buscar");
 });
 
 window.addEventListener("keydown", (e) => {

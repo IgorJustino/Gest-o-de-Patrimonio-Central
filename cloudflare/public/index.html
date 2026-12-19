@@ -38,26 +38,13 @@
   <div class="teams-corpo">
     <aside id="cabecalho" class="teams-rail" hidden>
       <nav id="navegacao" class="rail-nav" aria-label="Navegação principal">
-        <a href="#/" data-rota="buscar" title="Buscar patrimônio">
+        <a href="#/" data-rota="inicio" title="Início: escolher o departamento">
           <span class="rail-icone">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 11 9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>
           </span>
-          <span class="rail-rotulo">Buscar</span>
+          <span class="rail-rotulo">Início</span>
         </a>
-        <a href="#/comparar" data-rota="comparar" title="Comparar planilhas">
-          <span class="rail-icone">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h13l-3-3M17 17H4l3 3"/></svg>
-          </span>
-          <span class="rail-rotulo">Comparar</span>
-        </a>
-        <a href="#/alteracoes" data-rota="alteracoes" title="Histórico de alterações">
-          <span class="rail-icone">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg>
-          </span>
-          <span class="rail-rotulo">Alterações</span>
-        </a>
-        <div class="rail-divisor" aria-hidden="true"></div>
-
+        <a href="#/cgph" data-rota="cgph" class="rail-grupo" title="Página da CGPH">CGPH</a>
         <a href="#/cadastro" data-rota="cadastro" title="Cadastro de bens">
           <span class="rail-icone">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8m-8 4h5"/></svg>
@@ -76,18 +63,31 @@
           </span>
           <span class="rail-rotulo">Ocorrências</span>
         </a>
-
-        <div class="rail-divisor" aria-hidden="true"></div>
-
         <a href="#/postos" data-rota="postos" title="Postos no exterior (embaixadas e consulados)">
           <span class="rail-icone">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8"/><path d="M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></svg>
           </span>
           <span class="rail-rotulo">Postos</span>
         </a>
-
-        <div class="rail-divisor" aria-hidden="true"></div>
-
+        <a href="#/cpat" data-rota="cpat" class="rail-grupo" title="Página da CPAT">CPAT</a>
+        <a href="#/buscar" data-rota="buscar" title="Buscar patrimônio">
+          <span class="rail-icone">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </span>
+          <span class="rail-rotulo">Buscar</span>
+        </a>
+        <a href="#/comparar" data-rota="comparar" title="Comparar planilhas">
+          <span class="rail-icone">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 7h13l-3-3M17 17H4l3 3"/></svg>
+          </span>
+          <span class="rail-rotulo">Comparar</span>
+        </a>
+        <a href="#/alteracoes" data-rota="alteracoes" title="Histórico de alterações">
+          <span class="rail-icone">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8v4l3 2"/><circle cx="12" cy="12" r="9"/></svg>
+          </span>
+          <span class="rail-rotulo">Alterações</span>
+        </a>
         <a href="#/enviar" data-rota="enviar" title="Enviar nova planilha">
           <span class="rail-icone">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4"/><path d="M4 17v2a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-2"/></svg>
@@ -100,6 +100,7 @@
           </span>
           <span class="rail-rotulo">Coletas</span>
         </a>
+        <div class="rail-divisor" aria-hidden="true"></div>
         <a href="#/planilhas" data-rota="planilhas" title="Configurar planilhas">
           <span class="rail-icone">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>

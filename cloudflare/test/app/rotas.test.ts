@@ -10,9 +10,15 @@ import {
 
 describe("rotas por hash", () => {
   it("reconhece rotas principais", () => {
-    expect(analisarHash("")).toEqual({ tela: "buscar" });
-    expect(analisarHash("#")).toEqual({ tela: "buscar" });
-    expect(analisarHash("#/")).toEqual({ tela: "buscar" });
+    expect(analisarHash("")).toEqual({ tela: "inicio" });
+    expect(analisarHash("#")).toEqual({ tela: "inicio" });
+    expect(analisarHash("#/")).toEqual({ tela: "inicio" });
+    expect(analisarHash("#/buscar")).toEqual({ tela: "buscar" });
+    expect(analisarHash("#/cgph")).toEqual({ tela: "cgph" });
+    expect(analisarHash("#/cpat")).toEqual({ tela: "cpat" });
+    expect(analisarHash("#/postos/painel")).toEqual({ tela: "postos-painel" });
+    expect(analisarHash("#/postos/versoes")).toEqual({ tela: "postos-versoes" });
+    expect(analisarHash("#/postos/acervo?campo=numero&q=123&pais=It%C3%A1lia")).toEqual({ tela: "postos-acervo", campo: "numero", q: "123", pais: "Itália" });
     expect(analisarHash("#/entrar")).toEqual({ tela: "entrar" });
     expect(analisarHash("#/comparar")).toEqual({ tela: "comparar" });
     expect(analisarHash("#/enviar")).toEqual({ tela: "enviar" });

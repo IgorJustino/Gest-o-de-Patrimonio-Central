@@ -1,4 +1,5 @@
 import { gerarXlsxAbas } from "../../nucleo/exportacao.js";
+import { botaoSalvarFotos } from "./versoes.js";
 import {
   INICIO_PADRAO_FOTOS,
   ROTULO_SITUACAO_FOTOS,
@@ -202,7 +203,7 @@ export function renderizarFotos(container: HTMLElement, _ctx: ContextoApp, filtr
         "div",
         { classe: "fotos-meta-barra" },
         el("span", {}, "Lista: ", el("strong", { texto: salvo?.arquivo ?? "—" }), salvo ? ` · carregada em ${dataHora(salvo.carregadoEm)}` : ""),
-        el("span", { classe: "fotos-meta-data" }, campoData(), limpar),
+        el("span", { classe: "fotos-meta-data" }, campoData(), salvo ? botaoSalvarFotos(salvo) : "", limpar),
       ),
       !itens && salvo
         ? el("p", { classe: "suave", texto: "Para recalcular com outra data, carregue de novo o arquivo .csv (botão Atualizar lista)." })

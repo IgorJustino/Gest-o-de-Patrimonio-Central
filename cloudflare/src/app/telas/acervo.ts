@@ -14,6 +14,11 @@ import {
   type SituacaoPosto,
 } from "../../nucleo/lista-acervo.js";
 import { semAcento } from "../../nucleo/normalizacao.js";
+import { infoPosto } from "../../nucleo/postos-info.js";
+import { normalizarNumero } from "../../nucleo/versoes-acervo.js";
+import type { FiltroAcervo } from "../rotas.js";
+import { CAMPOS_BUSCA } from "./painel-acervo.js";
+import { botaoSalvarAcervo } from "./versoes.js";
 import { gravarLocal, lerLocal } from "../armazem-local.js";
 import { cabecalhoPagina, criarPaginacao, el, formatarNumero, limparElemento } from "../dom.js";
 import type { ContextoApp } from "./comum.js";
@@ -95,7 +100,7 @@ function nomeArquivo(caminho: string): string {
   return caminho.split("/").pop() ?? caminho;
 }
 
-export async function renderizarAcervo(container: HTMLElement, _ctx: ContextoApp, inicial: { posto?: string; q?: string } = {}): Promise<void> {
+export async function renderizarAcervo(container: HTMLElement, ctx: ContextoApp, inicial: FiltroAcervo = {}): Promise<void> {
   const corpo = el("div", {}, el("p", { classe: "suave", texto: "Abrindo a lista guardada neste navegador…" }));
   container.append(
     cabecalhoPagina("Lista do acervo", {
@@ -106,7 +111,7 @@ export async function renderizarAcervo(container: HTMLElement, _ctx: ContextoApp
     corpo,
   );
   const salvo = await lerLocal<ListaSalva>(CHAVE_LISTA);
-  if (!container.isConnected) return;
+  if (!corpo.isConnected) return;
   limparElemento(corpo);
   if (!salvo?.lista) {
     corpo.appendChild(
@@ -123,19 +128,21 @@ export async function renderizarAcervo(container: HTMLElement, _ctx: ContextoApp
     );
     return;
   }
-  desenharLista(corpo, salvo, inicial);
+  desenharLista(corpo, salvo, inicial, ctx);
 }
 
-function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: { posto?: string; q?: string }): void {
+function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: FiltroAcervo, ctx: ContextoApp): void {
   const lista: ListaAcervo = salvo.lista;
   const prefs: PrefsUi = { visao: "postos", filtro: "todos", coluna: "nome", asc: true, ...(lerSalvo<PrefsUi>(CHAVE_UI) ?? {}) };
   let postoEscolhido = inicial.posto ?? "";
   let busca = inicial.q ?? "";
+  let campoBusca = CAMPOS_BUSCA.some(([v]) => v === inicial.campo) ? inicial.campo! : "tudo";
+  let paisEscolhido = inicial.pais ?? "";
   let buscaPostos = "";
   let pagina = 1;
   let colunaItens: number | null = null;
   let ascItens = true;
-  if (inicial.posto || inicial.q) prefs.visao = "itens";
+  if (inicial.posto || inicial.q || inicial.pais) prefs.visao = "itens";
   const salvarUi = () => gravar(CHAVE_UI, prefs);
 
   // Fotos do AHAR, quando carregadas: cruza pelo nome do posto.
@@ -145,8 +152,17 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: { posto?:
   const fotoDe = (p: PostoLista) => fotosPorPosto.get(chavePosto(p.nome));
   const semFotos = (p: PostoLista) => p.itens > 0 && fotos !== null && fotoDe(p)?.situacao !== "enviou";
 
-  // Texto de busca de cada item, calculado uma vez.
-  const buscaItens = lista.itens.map((i) => textoBuscaItem(lista, i));
+  // Texto de busca de cada item, calculado só quando a busca em todos os campos é usada.
+  let buscaItensCache: string[] | null = null;
+  const buscaItens = () => (buscaItensCache ??= lista.itens.map((i) => textoBuscaItem(lista, i)));
+  const paisDoPosto = new Map<string, string>();
+  const paisDe = (posto: string) => {
+    let p = paisDoPosto.get(posto);
+    if (p === undefined) paisDoPosto.set(posto, (p = infoPosto(posto).pais));
+    return p;
+  };
+  const iNumero = lista.colunas.findIndex((c) => COLUNAS_PREFERIDAS[0]!.test(semAcento(c.titulo)));
+  const iLocal = lista.colunas.findIndex((c) => COLUNAS_PREFERIDAS[3]!.test(semAcento(c.titulo)));
   const exibidas: number[] = [];
   for (const re of COLUNAS_PREFERIDAS) {
     const i = lista.colunas.findIndex((c, k) => !exibidas.includes(k) && re.test(semAcento(c.titulo)));
@@ -161,9 +177,17 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: { posto?:
   // --- Topo: de onde vem a lista e os números ---------------------------------------------------
   const apagar = el("button", { classe: "secundario compacto", texto: "Apagar lista salva", attrs: { type: "button" } });
   apagar.addEventListener("click", async () => {
+    if (apagar.dataset.confirmar !== "1") {
+      apagar.dataset.confirmar = "1";
+      apagar.textContent = "Clique de novo para apagar";
+      setTimeout(() => {
+        apagar.dataset.confirmar = "";
+        apagar.textContent = "Apagar lista salva";
+      }, 4000);
+      return;
+    }
     await gravarLocal(CHAVE_LISTA, null);
-    location.hash = "#/postos/acervo";
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    ctx.irPara("#/postos/acervo");
   });
   const kpi = (rotulo: string, valor: number, sub: string, ponto: string, alvo: FiltroPostos | null) => {
     const ativo = alvo !== null && prefs.visao === "postos" && prefs.filtro === alvo;
@@ -223,7 +247,7 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: { posto?:
             el("strong", { texto: dataHora(salvo.geradoEm) }),
             ` · ${salvo.arquivo} · ${salvo.soAtivos ? "só bens ativos" : "ativos e baixados"} · ${salvo.soAcervo ? "só acervo (123110406)" : "todas as contas"}`,
           ),
-          el("span", { classe: "acoes" }, el("a", { classe: "botao secundario compacto", texto: "Nova consolidação", attrs: { href: "#/postos/consolidar" } }), apagar),
+          el("span", { classe: "acoes" }, botaoSalvarAcervo(salvo), el("a", { classe: "botao secundario compacto", texto: "Nova consolidação", attrs: { href: "#/postos/consolidar" } }), apagar),
         ),
         el(
           "div",
@@ -488,8 +512,34 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: { posto?:
     const campo = el("input", {
       attrs: { type: "search", placeholder: "Buscar item: descrição, número, autor, local…", "aria-label": "Buscar item", value: busca },
     }) as HTMLInputElement;
+    const onde = el("select", { attrs: { "aria-label": "Onde procurar" } }) as HTMLSelectElement;
+    for (const [v, t] of CAMPOS_BUSCA) {
+      if ((v === "numero" && iNumero < 0) || (v === "local" && iLocal < 0) || (v === "descricao" && iDescricao < 0)) continue;
+      onde.appendChild(el("option", { texto: t, attrs: { value: v } }));
+    }
+    onde.value = campoBusca;
+    if (onde.value !== campoBusca) campoBusca = onde.value = "tudo";
+    const paises = new Map<string, number>();
+    for (const p of lista.postos) if (p.itens > 0) paises.set(paisDe(p.nome) || "(não identificado)", (paises.get(paisDe(p.nome) || "(não identificado)") ?? 0) + p.itens);
+    const seletorPais = el("select", { attrs: { "aria-label": "País" } }) as HTMLSelectElement;
+    seletorPais.appendChild(el("option", { texto: "Todos os países", attrs: { value: "" } }));
+    for (const [p, n] of [...paises.entries()].sort((a, b) => COMPARAR(a[0], b[0]))) {
+      const o = el("option", { texto: `${p} (${formatarNumero(n)})`, attrs: { value: p } });
+      if (p === paisEscolhido) o.selected = true;
+      seletorPais.appendChild(o);
+    }
     const area = el("div");
-    painel.append(el("div", { classe: "fotos-toolbar" }, campo, seletor), area);
+    painel.append(el("div", { classe: "fotos-toolbar" }, onde, campo, seletorPais, seletor), area);
+    onde.addEventListener("change", () => {
+      campoBusca = onde.value;
+      pagina = 1;
+      if (busca) tabela();
+    });
+    seletorPais.addEventListener("change", () => {
+      paisEscolhido = seletorPais.value;
+      pagina = 1;
+      tabela();
+    });
     let espera: ReturnType<typeof setTimeout> | undefined;
     campo.addEventListener("input", () => {
       clearTimeout(espera);
@@ -507,10 +557,33 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: { posto?:
 
     function filtrados(): ItemLista[] {
       const termos = semAcento(busca).split(" ").filter((t) => t);
+      const numeroBuscado = normalizarNumero(busca);
+      const textoDoCampo = (item: ItemLista, i: number): string => {
+        const posto = lista.arquivos[item.a]?.posto || "(sem posto)";
+        switch (campoBusca) {
+          case "numero":
+            return normalizarNumero(item.v[iNumero]);
+          case "descricao":
+            return semAcento(texto(item.v[iDescricao]));
+          case "local":
+            return semAcento(texto(item.v[iLocal]));
+          case "posto":
+            return semAcento(posto);
+          case "pais":
+            return semAcento(paisDe(posto));
+          default:
+            return buscaItens()[i]!;
+        }
+      };
       const saida: ItemLista[] = [];
       lista.itens.forEach((item, i) => {
-        if (postoEscolhido && (lista.arquivos[item.a]?.posto || "(sem posto)") !== postoEscolhido) return;
-        if (termos.length && !termos.every((t) => buscaItens[i]!.includes(t))) return;
+        const posto = lista.arquivos[item.a]?.posto || "(sem posto)";
+        if (postoEscolhido && posto !== postoEscolhido) return;
+        if (paisEscolhido && (paisDe(posto) || "(não identificado)") !== paisEscolhido) return;
+        if (termos.length) {
+          const t = textoDoCampo(item, i);
+          if (campoBusca === "numero" ? !t.includes(numeroBuscado) : !termos.every((x) => t.includes(x))) return;
+        }
         saida.push(item);
       });
       if (colunaItens !== null) {
@@ -534,6 +607,7 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: { posto?:
       limpar.addEventListener("click", () => {
         busca = "";
         postoEscolhido = "";
+        paisEscolhido = "";
         pagina = 1;
         desenhar();
       });
@@ -570,9 +644,9 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: { posto?:
             {},
             el("strong", { texto: formatarNumero(itens.length) }),
             ` ${itens.length === 1 ? "item" : "itens"}`,
-            postoEscolhido ? ` em ${postoEscolhido}` : ` em ${formatarNumero(new Set(itens.map((i) => lista.arquivos[i.a]?.posto)).size)} postos`,
+            postoEscolhido ? ` em ${postoEscolhido}` : ` em ${formatarNumero(new Set(itens.map((i) => lista.arquivos[i.a]?.posto)).size)} postos${paisEscolhido ? ` (${paisEscolhido})` : ""}`,
           ),
-          el("span", { classe: "acoes" }, itens.length ? excel : null, busca || postoEscolhido ? limpar : null),
+          el("span", { classe: "acoes" }, itens.length ? excel : null, busca || postoEscolhido || paisEscolhido ? limpar : null),
         ),
       );
       if (itens.length === 0) {
@@ -628,7 +702,7 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: { posto?:
           el(
             "tr",
             {},
-            el("td", {}, posto, el("div", { classe: "fotos-sub", texto: `linha ${item.l}` })),
+            el("td", {}, posto, el("div", { classe: "fotos-sub", texto: [paisDe(arq?.posto ?? ""), `linha ${item.l}`].filter(Boolean).join(" · ") })),
             ...celulas,
             el(
               "td",

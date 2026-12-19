@@ -5,7 +5,7 @@ import type { ResultadoFotos } from "../../nucleo/fotos-ahar.js";
 import type { ListaAcervo } from "../../nucleo/lista-acervo.js";
 import { el } from "../dom.js";
 
-export type AbaPostos = "visao" | "acervo" | "fotos" | "consolidar";
+export type AbaPostos = "visao" | "painel" | "acervo" | "fotos" | "consolidar" | "versoes";
 
 export const CHAVE_FOTOS = "central-postos-fotos-ultimo-v1";
 export const CHAVE_CONSOLIDAR = "central-postos-consolidar-ultimo-v1";
@@ -67,13 +67,30 @@ export function abasPostos(ativa: AbaPostos): HTMLElement {
     return a;
   };
   return el(
-    "nav",
-    { classe: "postos-abas", attrs: { "aria-label": "Seções de Postos no exterior" } },
-    aba("visao", "#/postos", "Visão geral"),
-    aba("acervo", "#/postos/acervo", "Lista do acervo"),
-    aba("fotos", "#/postos/fotos", "Fotos AHAR", pendentes ? `${pendentes} pendentes` : undefined),
-    aba("consolidar", "#/postos/consolidar", "Consolidar inventários"),
+    "div",
+    {},
+    trilha([["Início", "#/"], ["CGPH", "#/cgph"], ["Postos no exterior", null]]),
+    el(
+      "nav",
+      { classe: "postos-abas", attrs: { "aria-label": "Seções de Postos no exterior" } },
+      aba("visao", "#/postos", "Visão geral"),
+      aba("painel", "#/postos/painel", "Painel"),
+      aba("acervo", "#/postos/acervo", "Lista do acervo"),
+      aba("fotos", "#/postos/fotos", "Fotos AHAR", pendentes ? `${pendentes} pendentes` : undefined),
+      aba("consolidar", "#/postos/consolidar", "Consolidar inventários"),
+      aba("versoes", "#/postos/versoes", "Versões salvas"),
+    ),
   );
+}
+
+/** Caminho de volta: Início › Departamento › Tela. O último item (sem link) é onde se está. */
+export function trilha(passos: Array<[string, string | null]>): HTMLElement {
+  const nav = el("nav", { classe: "trilha", attrs: { "aria-label": "Você está em" } });
+  passos.forEach(([texto, href], i) => {
+    if (i > 0) nav.appendChild(el("span", { texto: "›", attrs: { "aria-hidden": "true" } }));
+    nav.appendChild(href ? el("a", { texto, attrs: { href } }) : el("span", { texto, attrs: { "aria-current": "page" } }));
+  });
+  return nav;
 }
 
 export function avisoLocal(): HTMLElement {

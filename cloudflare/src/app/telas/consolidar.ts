@@ -8,6 +8,7 @@ import { CONFIG_COLETA_PADRAO, enderecoFavorito } from "../coleta-sharepoint.js"
 import type { EntradaConsolidar, MensagemConsolidar, PedidoConsolidar } from "../consolidar-worker.js";
 import { cabecalhoPagina, caixaAviso, caixaErro, el, formatarNumero, limparElemento } from "../dom.js";
 import { gravarLocal } from "../armazem-local.js";
+import { botaoSalvarAcervo } from "./versoes.js";
 import type { ContextoApp } from "./comum.js";
 import {
   CHAVE_CONSOLIDAR,
@@ -287,7 +288,7 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
       if (m.tipo !== "fim") return;
       consolidadoCom = assinatura();
       if (m.resumo.arquivos === 0) {
-        mostrarResultado(m.resumo, m.ignorados, opcoes, (performance.now() - inicio) / 1000, false);
+        mostrarResultado(m.resumo, m.ignorados, opcoes, (performance.now() - inicio) / 1000, null);
         return;
       }
       const salvo: ConsolidacaoSalva = {
@@ -300,7 +301,7 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
       gravar(CHAVE_CONSOLIDAR, salvo);
       const lista: ListaSalva = { geradoEm: salvo.geradoEm, arquivo: salvo.arquivo, soAtivos: salvo.soAtivos, soAcervo: salvo.soAcervo, lista: m.lista };
       const guardada = await gravarLocal(CHAVE_LISTA, lista);
-      mostrarResultado(m.resumo, m.ignorados, opcoes, (performance.now() - inicio) / 1000, guardada);
+      mostrarResultado(m.resumo, m.ignorados, opcoes, (performance.now() - inicio) / 1000, guardada ? lista : null);
     } catch (erro) {
       limparElemento(painelResultado);
       painelResultado.hidden = false;
@@ -319,7 +320,7 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
     ignorados: string[],
     opcoes: OpcoesConsolidacao,
     segundos: number,
-    listaGuardada: boolean,
+    listaGuardada: ListaSalva | null,
   ): void {
     limparElemento(painelResultado);
     painelResultado.hidden = false;
@@ -390,7 +391,8 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
         el(
           "div",
           { classe: "acoes" },
-          listaGuardada ? el("a", { classe: "botao", texto: "Ver a lista no site", attrs: { href: "#/postos/acervo" } }) : "",
+          listaGuardada ? el("a", { classe: "botao", texto: "Ver o painel do acervo", attrs: { href: "#/postos/painel" } }) : "",
+          listaGuardada ? botaoSalvarAcervo(listaGuardada) : "",
           btnExcel,
           nova,
         ),

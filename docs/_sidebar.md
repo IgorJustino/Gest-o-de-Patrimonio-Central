@@ -37,6 +37,7 @@
   - [9.1. Importação de planilhas](/Dados/9.1.ImportacaoDePlanilhas.md)
   - [9.2. Fontes e qualidade dos dados](/Dados/9.2.FontesEQualidade.md)
   - [9.3. Conciliação de planilhas](/Dados/9.3.Conciliacao.md)
+  - [9.4. Consolidação das planilhas dos postos](/Dados/9.4.Consolidacao.md)
 
 - **10. Qualidade**
   - [10.1. Estratégia de testes](/Qualidade/10.1.EstrategiaDeTestes.md)

@@ -20,6 +20,7 @@ import { renderizarFichaBem } from "./telas/ficha-bem.js";
 import { renderizarOcorrencias } from "./telas/ocorrencias.js";
 import { renderizarPatrimonio } from "./telas/patrimonio.js";
 import { renderizarPlanilhas } from "./telas/planilhas.js";
+import { renderizarConsolidar } from "./telas/consolidar.js";
 
 const CHAVE_TEMA = "central-tema";
 
@@ -231,6 +232,9 @@ async function renderizarRota(): Promise<void> {
       break;
     case "planilhas":
       renderizarPlanilhas(conteudo, ctx);
+      break;
+    case "consolidar":
+      renderizarConsolidar(conteudo, ctx);
       break;
   }
 }

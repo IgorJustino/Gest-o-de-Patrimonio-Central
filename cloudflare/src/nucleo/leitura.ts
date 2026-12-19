@@ -139,7 +139,7 @@ function detectarDelimitador(texto: string): string {
   return melhor;
 }
 
-function lerCsvBruto(bytes: Uint8Array): LinhaBruta[] {
+export function lerCsvBruto(bytes: Uint8Array): LinhaBruta[] {
   const texto = decodificarCsv(bytes).replace(/\r\n/g, "\n").replace(/\r/g, "\n");
   let resultado = Papa.parse<string[]>(texto, {
     delimitersToGuess: [...DELIMITADORES_CSV],

@@ -2239,3 +2239,18 @@ td.num-patrimonio {
   justify-content: flex-end;
   margin-top: 0.75rem;
 }
+
+/* Consolidar: botão para arrastar aos favoritos */
+.botao-favorito {
+  display: inline-block;
+  padding: 0.5rem 0.9rem;
+  border: 2px dashed var(--cor-primaria, #1f4e8c);
+  border-radius: 6px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: grab;
+}
+.status-consolidacao {
+  margin: 0.75rem 0;
+  min-height: 1.2em;
+}

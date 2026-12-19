@@ -33,3 +33,12 @@ describe("dependência pelo nome da planilha", () => {
     expect(dependenciaArquivo("Patrim_nova_york_d.xlsx")).toBe("Outras");
   });
 });
+
+import { textoBuscaPais } from "../../src/nucleo/postos-info.js";
+describe("busca de país", () => {
+  it("acha pelo apelido ou sigla", () => {
+    expect(textoBuscaPais("Estados Unidos")).toContain("eua");
+    expect(textoBuscaPais("Reino Unido")).toContain("inglaterra");
+    expect(textoBuscaPais("Itália")).toContain("italia");
+  });
+});

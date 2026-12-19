@@ -1,6 +1,6 @@
 // Painel do acervo nos postos: quem tem mais acervo, quem não tem nada, quantos postos e itens há
 // em cada país, e uma pesquisa rápida por número de patrimônio, local, país ou posto.
-import { DEPENDENCIAS, dependenciaArquivo, infoPosto, ROTULO_TIPO_POSTO } from "../../nucleo/postos-info.js";
+import { DEPENDENCIAS, dependenciaArquivo, infoPosto, ROTULO_TIPO_POSTO, textoBuscaPais } from "../../nucleo/postos-info.js";
 import { semAcento } from "../../nucleo/normalizacao.js";
 import { lerLocal } from "../armazem-local.js";
 import { cabecalhoPagina, el, formatarNumero, limparElemento } from "../dom.js";
@@ -116,7 +116,7 @@ export async function renderizarPainelAcervo(container: HTMLElement, ctx: Contex
   const desenharPaises = () => {
     limparElemento(corpoPaises);
     const t = semAcento(buscaPais.value);
-    const vis = listaPaises.filter((r) => !t || semAcento(r.pais).includes(t) || r.nomes.some((n) => semAcento(n).includes(t)));
+    const vis = listaPaises.filter((r) => !t || textoBuscaPais(r.pais).includes(t) || r.nomes.some((n) => semAcento(n).includes(t)));
     contagemPaises.textContent = `${vis.length} de ${listaPaises.length} países`;
     for (const r of vis) {
       corpoPaises.appendChild(

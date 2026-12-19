@@ -14,7 +14,7 @@ import {
   type SituacaoPosto,
 } from "../../nucleo/lista-acervo.js";
 import { semAcento } from "../../nucleo/normalizacao.js";
-import { DEPENDENCIAS, dependenciaArquivo, infoPosto, type Dependencia } from "../../nucleo/postos-info.js";
+import { DEPENDENCIAS, dependenciaArquivo, infoPosto, textoBuscaPais, type Dependencia } from "../../nucleo/postos-info.js";
 import { normalizarNumero } from "../../nucleo/versoes-acervo.js";
 import type { FiltroAcervo } from "../rotas.js";
 import { CAMPOS_BUSCA } from "./painel-acervo.js";
@@ -589,9 +589,9 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: FiltroAce
           case "posto":
             return semAcento(posto);
           case "pais":
-            return semAcento(paisDe(posto));
+            return textoBuscaPais(paisDe(posto));
           default:
-            return buscaItens()[i]!;
+            return `${buscaItens()[i]!} ${textoBuscaPais(paisDe(posto))}`;
         }
       };
       const saida: ItemLista[] = [];

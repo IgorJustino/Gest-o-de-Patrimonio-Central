@@ -260,3 +260,41 @@ export function dependenciaArquivo(caminho: string): Dependencia {
   if (/cultural|centro|\bcc[a-z]{0,4}\b|\bceb\b|\bcceb\b|\bicb\b/.test(nome)) return "Centro cultural";
   return "Outras";
 }
+
+/** Outros nomes pelos quais um país é procurado (sigla, nome em inglês, nome popular). */
+const APELIDOS_PAIS: Record<string, string> = {
+  "Estados Unidos": "eua usa us estados unidos da america united states america americanos",
+  "Reino Unido": "uk inglaterra gra bretanha gra-bretanha escocia united kingdom britain england",
+  "Emirados Árabes Unidos": "eau uae emirados dubai",
+  "Coreia do Sul": "korea south korea coreia",
+  "Coreia do Norte": "north korea coreia rpdc",
+  "Países Baixos": "holanda netherlands",
+  "Alemanha": "germany",
+  "França": "france",
+  "Itália": "italy italia",
+  "Espanha": "spain",
+  "Japão": "japan",
+  "China": "rpc",
+  "Rússia": "russia federacao russa",
+  "Suíça": "switzerland",
+  "Santa Sé": "vaticano holy see",
+  "África do Sul": "south africa",
+  "República Democrática do Congo": "rdc congo kinshasa",
+  "Congo": "congo brazzaville",
+  "Bósnia e Herzegovina": "bosnia",
+  "Tchéquia": "republica tcheca czech",
+  "Timor-Leste": "timor",
+  "Palestina": "autoridade palestina",
+  "Taiwan": "taipe",
+  "Belarus": "bielorrussia",
+  "México": "mexico",
+  "Canadá": "canada",
+  "Arábia Saudita": "arabia saudita saudi",
+  "Índia": "india",
+  "Nova Zelândia": "nova zelandia new zealand",
+};
+
+/** Texto (sem acento) com o nome do país e os apelidos, para a busca. */
+export function textoBuscaPais(pais: string): string {
+  return semAcento(`${pais} ${APELIDOS_PAIS[pais] ?? ""}`);
+}

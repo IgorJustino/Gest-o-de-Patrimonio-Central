@@ -1,6 +1,6 @@
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { coletarSharePoint, enderecoFavorito } from "../../src/app/coleta-sharepoint.js";
+import { coletarSharePoint, enderecoFavorito, enxugarXlsx } from "../../src/app/coleta-sharepoint.js";
 
 const SITE = "https://orgao.sharepoint.com/sites/Postos";
 
@@ -14,7 +14,14 @@ function simularSharePoint() {
   const fetchSimulado = vi.fn(async (url: string) => {
     pedidos.push(url);
     const json = (corpo: unknown) => ({ ok: true, status: 200, json: async () => corpo }) as Response;
-    if (url.includes("/_api/web/lists?")) return json({ value: [{ Id: "abc", Title: "Documentos" }] });
+    if (url.includes("/_api/web/lists?")) {
+      return json({
+        value: [
+          { Id: "abc", Title: "Documentos", RootFolder: { ServerRelativeUrl: "/sites/Postos/Documentos" } },
+          { Id: "def", Title: "Outra", RootFolder: { ServerRelativeUrl: "/sites/Postos/Outra" } },
+        ],
+      });
+    }
     if (url.includes("/items?") && !url.includes("pagina2")) {
       return json({
         value: [
@@ -38,6 +45,12 @@ function simularSharePoint() {
             FileLeafRef: "bens.xlsx",
             FileRef: "/sites/Postos/Documentos/Consulado #2/bens.xlsx",
             Modified: "2026-11-02T10:00:00Z",
+          },
+          {
+            FSObjType: 0,
+            FileLeafRef: "antigo.xlsx",
+            FileRef: "/sites/Postos/Documentos/Consulado #2/Histórico/antigo.xlsx",
+            Modified: "2025-01-01T10:00:00Z",
           },
         ],
       });
@@ -71,19 +84,19 @@ describe("coleta do SharePoint", () => {
     vi.stubGlobal("URL", Object.assign(globalThis.URL, { createObjectURL: (b: Blob) => ((blob = b), "blob:x") }));
     vi.useFakeTimers({ toFake: ["setTimeout"] });
 
-    coletarSharePoint();
+    coletarSharePoint({ biblioteca: "Documentos", pasta: "", ignorarSubpastas: "^hist", abas: ["Inventário"] }, enxugarXlsx);
     await vi.waitFor(() => expect(blob).toBeDefined(), { timeout: 2000 });
     vi.useRealTimers();
 
     const zip = unzipSync(new Uint8Array(await blob!.arrayBuffer()));
-    expect(Object.keys(zip).sort()).toEqual([
-      "Documentos/Consulado #2/bens.xlsx",
-      "Documentos/Embaixada em Roma/Inventário.xlsx",
-      "_coleta.csv",
-    ]);
-    expect(strFromU8(zip["Documentos/Embaixada em Roma/Inventário.xlsx"]!)).toBe("ROMA");
+    // Só a biblioteca pedida, sem a pasta de histórico.
+    expect(Object.keys(zip).sort()).toEqual(["Consulado #2/bens.xlsx", "Embaixada em Roma/Inventário.xlsx", "_coleta.csv"]);
+    // Conteúdo que não é xlsx de verdade vai como veio.
+    expect(strFromU8(zip["Embaixada em Roma/Inventário.xlsx"]!)).toBe("ROMA");
     const manifesto = strFromU8(zip["_coleta.csv"]!);
-    expect(manifesto).toContain('"Documentos/Embaixada em Roma/Inventário.xlsx";"2026-10-01T10:00:00Z";sim');
+    expect(manifesto).toContain('"Embaixada em Roma/Inventário.xlsx";"2026-10-01T10:00:00Z";"original (não é um arquivo xlsx)"');
+    expect(manifesto).not.toContain("antigo.xlsx");
+    expect(fetchSimulado).not.toHaveBeenCalledWith(expect.stringContaining("guid'def'"), expect.anything());
     // O "#" do nome da pasta é codificado na URL de download.
     expect(fetchSimulado).toHaveBeenCalledWith(expect.stringContaining("Consulado%20%232"), expect.anything());
     const link = elementos.find((e) => typeof e.download === "string");

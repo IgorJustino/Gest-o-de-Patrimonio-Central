@@ -6,13 +6,14 @@
 // - cada linha guarda posto, arquivo, aba e linha de origem;
 // - por aba, linhas lidas = incluídas + vazias + cabeçalho repetido (conferência);
 // - arquivos idênticos (mesmo SHA-256) entram uma vez só, e o repetido fica registrado;
-// - números de patrimônio repetidos são separados em idênticos e conflitantes, nunca apagados.
+// - números de patrimônio repetidos são separados em idênticos e conflitantes, nunca apagados;
+// - o que fica de fora por opção (abas não usadas, bens baixados, colunas de cálculo) é contado.
 
 import type { AbaXlsx, CelulaEspecial } from "./exportacao.js";
 import { celulaParaTexto } from "./leitura.js";
 import { chaveBusca, semAcento } from "./normalizacao.js";
 
-export const VERSAO_CONSOLIDACAO = "1.0.0";
+export const VERSAO_CONSOLIDACAO = "1.1.0";
 const LINHAS_PROCURA_CABECALHO = 50;
 /** Abas com cabeçalhos ao menos tão parecidos assim (Jaccard) entram na mesma tabela. */
 const SEMELHANCA_MINIMA = 0.5;
@@ -32,7 +33,29 @@ const SINONIMOS_PATRIMONIO = [
   "Número de Tombo",
   "RP",
   "Nº RP",
+  "Número",
 ].map((s) => chaveTitulo(s));
+
+/** Chave de patrimônio que é só "Número": numeração própria de cada planilha. */
+const CHAVE_NUMERO_LOCAL = chaveTitulo("Número");
+
+export interface OpcoesConsolidacao {
+  /** Abas a usar quando existem no arquivo (as outras ficam de fora); se nenhuma existir, todas. */
+  abasPreferidas: string[];
+  /** Deixa de fora as linhas com data de baixa ou situação "Baixado", contando quantas. */
+  soAtivos: boolean;
+  /** Título de coluna a partir do qual tudo à direita é descartado (colunas de cálculo). */
+  cortarEmTitulo: string | null;
+  /** Rótulos procurados acima do cabeçalho; o valor ao lado vira uma coluna da tabela. */
+  camposAcima: string[];
+}
+
+export const OPCOES_CONSOLIDACAO_PADRAO: OpcoesConsolidacao = {
+  abasPreferidas: ["Inventário", "Registro Imóveis"],
+  soAtivos: true,
+  cortarEmTitulo: "coluna vazia",
+  camposAcima: ["Unidade Gestora Responsável"],
+};
 
 /**
  * Chave de um título de coluna: sem acento, maiúsculas e pontuação, e com "Nº", "N°", "No.",
@@ -46,6 +69,12 @@ export interface AbaLida {
   nome: string;
   /** Células como vêm do leitor de xlsx (texto, número, data, booleano, nulo). */
   linhas: unknown[][];
+  /** Linhas de bens baixados já retiradas por `reduzirArquivo`. */
+  baixadas?: number;
+  /** Número da linha na planilha original de cada linha (quando alguma foi retirada). */
+  origem?: number[];
+  /** Colunas de cálculo já retiradas por `reduzirArquivo`. */
+  colunasCortadas?: number;
 }
 
 export interface ArquivoLido {
@@ -58,6 +87,8 @@ export interface ArquivoLido {
   modificado?: string;
   /** Preenchido quando o arquivo não pôde ser lido. */
   erro?: string;
+  /** Abas que existem no arquivo mas não foram usadas (ver `abasPreferidas`). */
+  abasNaoUsadas?: string[];
 }
 
 export interface ColunaConsolidada {
@@ -92,6 +123,10 @@ export interface AbaConferida {
   cabecalhoRepetido: number;
   /** Linhas de total ou subtotal (somam outras linhas; não são bens). */
   totais: number;
+  /** Bens baixados, deixados de fora por opção. */
+  baixadas: number;
+  /** Colunas de cálculo descartadas por opção. */
+  colunasCortadas: number;
   /** Colunas do modelo da tabela que não existem nesta aba. */
   ausentes: string[];
   motivo: string | null;
@@ -119,12 +154,14 @@ export interface ArquivoConferido {
   sha256: string;
   modificado: string;
   abas: number;
+  abasNaoUsadas: string[];
   situacao: "lido" | "repetido" | "erro";
   detalhe: string;
 }
 
 export interface ResultadoConsolidacao {
   versao: string;
+  opcoes: OpcoesConsolidacao;
   tabelas: TabelaConsolidada[];
   arquivos: ArquivoConferido[];
   abas: AbaConferida[];
@@ -220,6 +257,79 @@ function jaccard(a: ReadonlySet<string>, b: ReadonlySet<string>): number {
   return uniao === 0 ? 0 : comuns / uniao;
 }
 
+// --- Redução (opções) --------------------------------------------------------------------------
+
+/** Aplica o corte de colunas e o filtro de baixados a uma aba. Pode ser aplicada de novo sem efeito. */
+export function reduzirAba(aba: AbaLida, o: OpcoesConsolidacao): AbaLida {
+  const cab = acharCabecalho(aba.linhas);
+  if (cab === null) return aba;
+  let linhas = aba.linhas;
+  let colunasCortadas = aba.colunasCortadas ?? 0;
+  let baixadas = aba.baixadas ?? 0;
+  if (o.cortarEmTitulo) {
+    const alvo = chaveTitulo(o.cortarEmTitulo);
+    const corte = (linhas[cab] ?? []).findIndex((c) => chaveTitulo(textoDe(c)) === alvo);
+    if (corte >= 0) {
+      let largura = 0;
+      for (const l of linhas) largura = Math.max(largura, l.length);
+      colunasCortadas += largura - corte;
+      linhas = linhas.map((l) => (l.length > corte ? l.slice(0, corte) : l));
+    }
+  }
+  if (o.soAtivos) {
+    const colunas = chavesCabecalho(linhas[cab] ?? []);
+    const iBaixa = colunas.find((c) => c.chave === "data de baixa")?.indice;
+    const iSituacao = colunas.find((c) => c.chave === "situacao")?.indice;
+    if (iBaixa !== undefined || iSituacao !== undefined) {
+      const mantidas = linhas.slice(0, cab + 1);
+      const numeros = linhas.slice(0, cab + 1).map((_, i) => aba.origem?.[i] ?? i + 1);
+      for (let i = cab + 1; i < linhas.length; i++) {
+        const l = linhas[i] ?? [];
+        const comData = iBaixa !== undefined && textoDe(l[iBaixa]) !== "";
+        const situacaoBaixado = iSituacao !== undefined && /^baixad/.test(semAcento(textoDe(l[iSituacao])));
+        if (comData || situacaoBaixado) baixadas++;
+        else {
+          mantidas.push(l);
+          numeros.push(aba.origem?.[i] ?? i + 1);
+        }
+      }
+      if (mantidas.length !== linhas.length) return { ...aba, linhas: mantidas, origem: numeros, baixadas, colunasCortadas };
+    }
+  }
+  return { ...aba, linhas, baixadas, colunasCortadas };
+}
+
+/** Escolhe as abas e reduz cada uma; usada logo depois da leitura, para poupar memória. */
+export function reduzirArquivo(arq: ArquivoLido, o: OpcoesConsolidacao): ArquivoLido {
+  if (arq.erro) return arq;
+  const preferidas = new Set(o.abasPreferidas.map((a) => semAcento(a)).filter((a) => a));
+  const escolhidas = arq.abas.filter((a) => preferidas.has(semAcento(a.nome)));
+  const naoUsadas = [...(arq.abasNaoUsadas ?? [])];
+  let abas = arq.abas;
+  if (escolhidas.length > 0) {
+    naoUsadas.push(...arq.abas.filter((a) => !preferidas.has(semAcento(a.nome))).map((a) => a.nome));
+    abas = escolhidas;
+  }
+  return { ...arq, abas: abas.map((a) => reduzirAba(a, o)), abasNaoUsadas: naoUsadas };
+}
+
+/** Valores ao lado dos rótulos pedidos, nas linhas acima do cabeçalho. */
+function camposAcima(linhas: unknown[][], cabecalho: number, rotulos: string[]): Map<string, { titulo: string; valor: string }> {
+  const saida = new Map<string, { titulo: string; valor: string }>();
+  for (const rotulo of rotulos) {
+    const alvo = chaveTitulo(rotulo);
+    for (let i = 0; i < cabecalho; i++) {
+      const l = linhas[i] ?? [];
+      const j = l.findIndex((c) => chaveTitulo(textoDe(c)) === alvo);
+      if (j < 0) continue;
+      const valor = l.slice(j + 1).map(textoDe).find((t) => t.length > 0);
+      if (valor) saida.set(`(campo) ${alvo}`, { titulo: rotulo, valor });
+      break;
+    }
+  }
+  return saida;
+}
+
 // --- Consolidação ----------------------------------------------------------------------------
 
 interface AbaPreparada {
@@ -229,6 +339,7 @@ interface AbaPreparada {
   cabecalho: number;
   colunas: Array<{ indice: number; chave: string; titulo: string }>;
   chaves: Set<string>;
+  campos: Map<string, { titulo: string; valor: string }>;
 }
 
 function chaveLinha(valores: Map<string, string | number>, ignorar: string | null): string {
@@ -239,7 +350,11 @@ function chaveLinha(valores: Map<string, string | number>, ignorar: string | nul
     .join("\u0001");
 }
 
-export function consolidar(arquivos: ArquivoLido[]): ResultadoConsolidacao {
+export function consolidar(
+  entrada: ArquivoLido[],
+  opcoes: OpcoesConsolidacao = OPCOES_CONSOLIDACAO_PADRAO,
+): ResultadoConsolidacao {
+  const arquivos = entrada.map((a) => reduzirArquivo(a, opcoes));
   const postos = inferirPostos(arquivos.map((a) => a.caminho));
   const arquivosConferidos: ArquivoConferido[] = [];
   const abasConferidas: AbaConferida[] = [];
@@ -268,6 +383,7 @@ export function consolidar(arquivos: ArquivoLido[]): ResultadoConsolidacao {
       sha256: arq.sha256,
       modificado: arq.modificado ?? "",
       abas: arq.abas.length,
+      abasNaoUsadas: arq.abasNaoUsadas ?? [],
     };
     if (arq.erro) {
       arquivosConferidos.push({ ...base, situacao: "erro", detalhe: arq.erro });
@@ -282,7 +398,8 @@ export function consolidar(arquivos: ArquivoLido[]): ResultadoConsolidacao {
 
     for (const aba of arq.abas) {
       const cabecalho = acharCabecalho(aba.linhas);
-      const linhasDepois = cabecalho === null ? 0 : aba.linhas.length - cabecalho - 1;
+      const baixadas = aba.baixadas ?? 0;
+      const linhasDepois = cabecalho === null ? 0 : aba.linhas.length - cabecalho - 1 + baixadas;
       const conferida: AbaConferida = {
         posto,
         arquivo: arq.caminho,
@@ -294,6 +411,8 @@ export function consolidar(arquivos: ArquivoLido[]): ResultadoConsolidacao {
         vazias: 0,
         cabecalhoRepetido: 0,
         totais: 0,
+        baixadas,
+        colunasCortadas: aba.colunasCortadas ?? 0,
         ausentes: [],
         motivo: null,
       };
@@ -324,6 +443,7 @@ export function consolidar(arquivos: ArquivoLido[]): ResultadoConsolidacao {
         colunas,
         // O modelo considera só colunas com título.
         chaves: new Set(colunas.filter((c) => !c.chave.startsWith("(sem titulo)")).map((c) => c.chave)),
+        campos: camposAcima(aba.linhas, cabecalho, opcoes.camposAcima),
       });
       abasConferidas.push(conferida);
     }
@@ -383,6 +503,18 @@ export function consolidar(arquivos: ArquivoLido[]): ResultadoConsolidacao {
 
     // Colunas: ordem do modelo mais frequente, depois as demais na ordem em que aparecem.
     const colunas = new Map<string, ColunaConsolidada>();
+    // Campos de acima do cabeçalho (ex.: Unidade Gestora) vêm primeiro.
+    for (const m of g.membros) {
+      for (const [chave, campo] of m.campos) {
+        let col = colunas.get(chave);
+        if (!col) {
+          col = { chave, titulo: campo.titulo, variantes: new Map(), abas: 0 };
+          colunas.set(chave, col);
+        }
+        col.abas++;
+        col.variantes.set(campo.titulo, (col.variantes.get(campo.titulo) ?? 0) + 1);
+      }
+    }
     for (const m of g.membros) {
       for (const c of m.colunas) {
         let col = colunas.get(c.chave);
@@ -403,7 +535,7 @@ export function consolidar(arquivos: ArquivoLido[]): ResultadoConsolidacao {
       listaColunas.find((c) => /patrim|tombo/.test(c.chave))?.chave ??
       null;
     const metade = g.membros.length / 2;
-    const doModelo = listaColunas.filter((c) => c.abas > metade).map((c) => c.chave);
+    const doModelo = listaColunas.filter((c) => c.abas > metade && !c.chave.startsWith("(campo)")).map((c) => c.chave);
 
     const tabela: TabelaConsolidada = { nome, colunas: listaColunas, chavePatrimonio, linhas: [], abas: g.membros.length };
     for (const m of g.membros) {
@@ -436,12 +568,13 @@ export function consolidar(arquivos: ArquivoLido[]): ResultadoConsolidacao {
           conferida.totais++;
           continue;
         }
+        for (const [chave, campo] of m.campos) valores.set(chave, campo.valor);
         const patrimonio = chavePatrimonio ? valores.get(chavePatrimonio) : undefined;
         tabela.linhas.push({
           posto: m.posto,
           arquivo: m.arquivo,
           aba: m.aba.nome,
-          linha: i + 1,
+          linha: m.aba.origem?.[i] ?? i + 1,
           valores,
           busca: patrimonio === undefined ? "" : chaveBusca(String(patrimonio)),
         });
@@ -451,11 +584,14 @@ export function consolidar(arquivos: ArquivoLido[]): ResultadoConsolidacao {
 
     if (chavePatrimonio) {
       const porNumero = new Map<string, LinhaConsolidada[]>();
+      // "Número" sozinho é a numeração de cada planilha: repetição só conta dentro do mesmo arquivo.
+      const local = chavePatrimonio === CHAVE_NUMERO_LOCAL;
       for (const l of tabela.linhas) {
         if (!l.busca) continue;
-        const lista = porNumero.get(l.busca);
+        const chave = local ? `${l.arquivo}\u0000${l.busca}` : l.busca;
+        const lista = porNumero.get(chave);
         if (lista) lista.push(l);
-        else porNumero.set(l.busca, [l]);
+        else porNumero.set(chave, [l]);
       }
       for (const [, ocorrencias] of porNumero) {
         if (ocorrencias.length < 2) continue;
@@ -473,11 +609,15 @@ export function consolidar(arquivos: ArquivoLido[]): ResultadoConsolidacao {
 
   const lidas = abasConferidas.filter((a) => a.linhaCabecalho !== null);
   const somaLidas = lidas.reduce((s, a) => s + a.lidas, 0);
-  const somaPartes = lidas.reduce((s, a) => s + a.incluidas + a.vazias + a.cabecalhoRepetido + a.totais, 0);
+  const somaPartes = lidas.reduce((s, a) => s + a.incluidas + a.vazias + a.cabecalhoRepetido + a.totais + a.baixadas, 0);
   const somaTabelas = tabelas.reduce((s, t) => s + t.linhas.length, 0);
   const somaIncluidas = lidas.reduce((s, a) => s + a.incluidas, 0);
   const verificacoes = [
-    { descricao: "Linhas lidas = incluídas + vazias + cabeçalho repetido + totais", esperado: somaLidas, obtido: somaPartes },
+    {
+      descricao: "Linhas lidas = incluídas + vazias + cabeçalho repetido + totais + baixadas",
+      esperado: somaLidas,
+      obtido: somaPartes,
+    },
     { descricao: "Linhas nas tabelas = linhas incluídas por aba", esperado: somaIncluidas, obtido: somaTabelas },
     {
       descricao: "Arquivos = lidos + repetidos + com erro",
@@ -488,6 +628,7 @@ export function consolidar(arquivos: ArquivoLido[]): ResultadoConsolidacao {
 
   return {
     versao: VERSAO_CONSOLIDACAO,
+    opcoes,
     tabelas,
     arquivos: arquivosConferidos,
     abas: abasConferidas,
@@ -501,6 +642,38 @@ export function consolidar(arquivos: ArquivoLido[]): ResultadoConsolidacao {
 const n = (valor: number): CelulaEspecial => ({ numero: valor });
 const COR_FALHA = "#F8CBAD";
 const COR_AVISO = "#FFE699";
+/** Linhas de dados por aba do Excel (o limite é 1.048.576 com o cabeçalho). */
+const LINHAS_POR_ABA = 1_000_000;
+
+export interface ResumoConsolidacao {
+  arquivos: number;
+  lidos: number;
+  repetidos: number;
+  erros: number;
+  postos: number;
+  baixadas: number;
+  abasNaoUsadas: number;
+  tabelas: Array<{ nome: string; linhas: number; colunas: number; abas: number }>;
+  conflitantes: number;
+  falhas: string[];
+}
+
+/** Números para a tela, sem as linhas (que ficam no Worker). */
+export function resumirConsolidacao(r: ResultadoConsolidacao): ResumoConsolidacao {
+  const cont = (s: ArquivoConferido["situacao"]) => r.arquivos.filter((a) => a.situacao === s).length;
+  return {
+    arquivos: r.arquivos.length,
+    lidos: cont("lido"),
+    repetidos: cont("repetido"),
+    erros: cont("erro"),
+    postos: new Set(r.arquivos.map((a) => a.posto)).size,
+    baixadas: r.abas.reduce((s, a) => s + a.baixadas, 0),
+    abasNaoUsadas: r.arquivos.reduce((s, a) => s + a.abasNaoUsadas.length, 0),
+    tabelas: r.tabelas.map((t) => ({ nome: t.nome, linhas: t.linhas.length, colunas: t.colunas.length, abas: t.abas })),
+    conflitantes: r.repeticoes.filter((x) => x.tipo === "conflitante").length,
+    falhas: r.verificacoes.filter((v) => !v.ok).map((v) => v.descricao),
+  };
+}
 
 export function montarRelatorioConsolidacao(r: ResultadoConsolidacao, geradoEm: string): AbaXlsx[] {
   const abas: AbaXlsx[] = [];
@@ -516,6 +689,16 @@ export function montarRelatorioConsolidacao(r: ResultadoConsolidacao, geradoEm: 
     ["Arquivos idênticos a outro (não incluídos)", n(repetidos), "Mesmo conteúdo (SHA-256) que um arquivo já lido."],
     ["Arquivos com erro de leitura", n(erros), "Ver aba Arquivos."],
     ["Abas sem cabeçalho (não incluídas)", n(semCabecalho), "Ver aba Abas."],
+    [
+      "Abas não usadas (outras abas dos arquivos)",
+      n(r.arquivos.reduce((s, a) => s + a.abasNaoUsadas.length, 0)),
+      r.opcoes.abasPreferidas.length > 0 ? `Usadas só: ${r.opcoes.abasPreferidas.join(", ")}, quando existem.` : "",
+    ],
+    [
+      "Bens baixados (não incluídos)",
+      n(r.abas.reduce((s, a) => s + a.baixadas, 0)),
+      r.opcoes.soAtivos ? "Linhas com data de baixa ou situação Baixado." : "Opção desligada: baixados incluídos.",
+    ],
     ["Postos", n(new Set(r.arquivos.map((a) => a.posto)).size), ""],
     ...r.tabelas.map((t) => [`Linhas na tabela "${t.nome}"`, n(t.linhas.length), `${t.abas} abas, ${t.colunas.length} colunas.`]),
     ["Números de patrimônio repetidos — idênticos", n(r.repeticoes.length - conflitantes), "Mesmos dados em todas as ocorrências."],
@@ -536,10 +719,12 @@ export function montarRelatorioConsolidacao(r: ResultadoConsolidacao, geradoEm: 
   });
 
   for (const t of r.tabelas) {
+    const partes = Math.max(1, Math.ceil(t.linhas.length / LINHAS_POR_ABA));
+    for (let p = 0; p < partes; p++) {
     abas.push({
-      nome: t.nome,
+      nome: partes === 1 ? t.nome : `${t.nome} (${p + 1})`,
       cabecalho: ["Posto", "Arquivo", "Aba", "Linha", ...t.colunas.map((c) => c.titulo)],
-      linhas: t.linhas.map((l) => [
+      linhas: t.linhas.slice(p * LINHAS_POR_ABA, (p + 1) * LINHAS_POR_ABA).map((l) => [
         l.posto,
         l.arquivo,
         l.aba,
@@ -552,6 +737,7 @@ export function montarRelatorioConsolidacao(r: ResultadoConsolidacao, geradoEm: 
       larguras: [28, 40, 18, 8, ...t.colunas.map(() => 22)],
       filtro: true,
     });
+    }
   }
 
   abas.push({
@@ -561,7 +747,9 @@ export function montarRelatorioConsolidacao(r: ResultadoConsolidacao, geradoEm: 
       a.posto,
       a.caminho,
       { lido: "Lido", repetido: "Idêntico a outro", erro: "Erro" }[a.situacao],
-      a.detalhe,
+      [a.detalhe, a.abasNaoUsadas.length > 0 ? `Abas não usadas: ${a.abasNaoUsadas.join(", ")}.` : ""]
+        .filter((t) => t)
+        .join(" "),
       n(a.abas),
       n(a.tamanho),
       a.modificado,
@@ -587,6 +775,8 @@ export function montarRelatorioConsolidacao(r: ResultadoConsolidacao, geradoEm: 
       "Vazias",
       "Cabeçalho repetido",
       "Linhas de total",
+      "Baixadas",
+      "Colunas de cálculo descartadas",
       "Conferência",
       "Colunas do modelo ausentes",
       "Motivo",
@@ -602,12 +792,18 @@ export function montarRelatorioConsolidacao(r: ResultadoConsolidacao, geradoEm: 
       n(a.vazias),
       n(a.cabecalhoRepetido),
       n(a.totais),
-      a.motivo ? "Não incluída" : a.lidas === a.incluidas + a.vazias + a.cabecalhoRepetido + a.totais ? "OK" : "FALHA",
+      n(a.baixadas),
+      n(a.colunasCortadas),
+      a.motivo
+        ? "Não incluída"
+        : a.lidas === a.incluidas + a.vazias + a.cabecalhoRepetido + a.totais + a.baixadas
+          ? "OK"
+          : "FALHA",
       a.ausentes.join("; "),
       a.motivo ?? "",
     ]),
-    coresFundo: r.abas.map((a) => (a.motivo ? Array(13).fill(COR_AVISO) : a.ausentes.length > 0 ? [...Array(11).fill(undefined), COR_AVISO] : [])),
-    larguras: [28, 50, 18, 18, 10, 10, 10, 8, 10, 10, 12, 50, 40],
+    coresFundo: r.abas.map((a) => (a.motivo ? Array(15).fill(COR_AVISO) : a.ausentes.length > 0 ? [...Array(13).fill(undefined), COR_AVISO] : [])),
+    larguras: [28, 50, 18, 18, 10, 10, 10, 8, 10, 10, 10, 12, 12, 50, 40],
     filtro: true,
   });
 
@@ -651,9 +847,14 @@ export function montarRelatorioConsolidacao(r: ResultadoConsolidacao, geradoEm: 
     ["Tabelas", "Abas com cabeçalhos parecidos (ao menos metade das colunas em comum) formam uma tabela. Modelos diferentes, como móveis e acervo histórico, viram tabelas separadas. O nome é o nome de aba mais comum, ignorando nomes genéricos como Planilha1."],
     ["Colunas", "União das colunas de todas as abas da tabela; títulos iguais sem acento e sem maiúsculas são a mesma coluna. Nenhuma coluna é descartada. A aba Colunas mostra em quantas abas cada uma aparece e as grafias encontradas."],
     ["Valores", "Preservados como estão; números continuam números. Espaços repetidos são unidos, como no resto da Central."],
-    ["Linhas excluídas", "Só linhas vazias, linhas que repetem o cabeçalho e linhas de total ou subtotal (\"Total\" numa das duas primeiras colunas). A aba Abas confere, para cada aba: lidas = incluídas + vazias + cabeçalho repetido + totais."],
+    ["Abas usadas", r.opcoes.abasPreferidas.length > 0 ? `Quando o arquivo tem uma destas abas, só elas entram: ${r.opcoes.abasPreferidas.join(", ")}. As demais (relatórios, configurações) ficam listadas na aba Arquivos. Arquivo sem nenhuma delas tem todas as abas lidas.` : "Todas as abas de cada arquivo."],
+    ["Colunas de cálculo", r.opcoes.cortarEmTitulo ? `A coluna \"${r.opcoes.cortarEmTitulo}\" e todas à direita dela (cálculos de depreciação do modelo) são descartadas; a aba Abas mostra quantas.` : "Nenhuma coluna é descartada."],
+    ["Campos acima do cabeçalho", r.opcoes.camposAcima.length > 0 ? `O valor ao lado de ${r.opcoes.camposAcima.map((c) => `\"${c}\"`).join(", ")} vira uma coluna, repetida em cada linha da aba.` : "Nenhum."],
+    ["Bens baixados", r.opcoes.soAtivos ? "Linhas com Data de baixa preenchida ou Situação \"Baixado\" ficam de fora e são contadas na aba Abas (coluna Baixadas)." : "Incluídos, como as demais linhas."],
+    ["Linhas excluídas", "Só linhas vazias, linhas que repetem o cabeçalho, linhas de total ou subtotal (\"Total\" numa das duas primeiras colunas) e, por opção, bens baixados. A aba Abas confere, para cada aba: lidas = incluídas + vazias + cabeçalho repetido + totais + baixadas."],
     ["Arquivos repetidos", "Arquivos com o mesmo conteúdo (SHA-256) entram uma vez, preferindo o que não parece cópia; os demais ficam registrados na aba Arquivos."],
-    ["Patrimônio repetido", "Mesmo número em mais de uma linha: idêntica (mesmos dados) ou conflitante. Nada é apagado; a aba Repetições lista todas as origens."],
+    ["Patrimônio repetido", "Mesmo número em mais de uma linha: idêntica (mesmos dados) ou conflitante. Nada é apagado; a aba Repetições lista todas as origens. Quando a coluna é só \"Número\" (numeração própria de cada planilha), a repetição é procurada dentro do mesmo arquivo."],
+    ["Limite do Excel", "Tabela com mais de 1.000.000 de linhas é dividida em abas numeradas, na mesma ordem."],
     ["Privacidade", "A consolidação roda no navegador de quem usa; os arquivos não são enviados a nenhum servidor."],
   ];
   abas.push({ nome: "Metodologia", cabecalho: ["Item", "Descrição"], linhas: metodo, larguras: [22, 120] });

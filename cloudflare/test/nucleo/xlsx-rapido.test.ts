@@ -53,4 +53,27 @@ describe("leitor rápido de xlsx", () => {
     expect(abas[0]!.linhas).toEqual([["Vaso"], [], [null, "Linha 1\n2", true]]);
     expect(abas[1]).toEqual({ nome: "Calc", linhas: [] });
   });
+
+  it("aceita formato com atributos em outra ordem, caminho com ./, aba sem acento e <v> vazio", () => {
+    const dados = zipSync({
+      "xl/workbook.xml": strToU8('<workbook><sheets><sheet name="Inventario" r:id="rId1"/><sheet name="Registro Imóveis" r:id="rId2"/></sheets></workbook>'),
+      "xl/_rels/workbook.xml.rels": strToU8(
+        '<Relationships><Relationship Target="./worksheets/a.xml" Id="rId1"/><Relationship Id="rId2" Target="/xl/worksheets/b.xml"/></Relationships>',
+      ),
+      "xl/styles.xml": strToU8('<styleSheet><numFmts><numFmt formatCode="dd/mm/yyyy" numFmtId="164"/></numFmts><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/></cellXfs></styleSheet>'),
+      "xl/worksheets/a.xml": strToU8('<worksheet><sheetData><row r="1"><c r="A1" s="1"><v>45292</v></c><c r="B1" s="1"><f>X</f><v></v></c></row></sheetData></worksheet>'),
+      "xl/worksheets/b.xml": strToU8('<worksheet><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData></worksheet>'),
+    });
+    const [inv, imo] = lerXlsxRapido(dados, ["Inventário", "Registro Imóveis"]);
+    expect(inv!.linhas[0]).toEqual([new Date(Date.UTC(2024, 0, 1))]);
+    expect(imo!.linhas).toEqual([[1]]);
+  });
+
+  it("acusa erro quando a aba pedida não existe dentro do arquivo", () => {
+    const dados = zipSync({
+      "xl/workbook.xml": strToU8('<workbook><sheets><sheet name="Inventário" r:id="rId1"/></sheets></workbook>'),
+      "xl/_rels/workbook.xml.rels": strToU8('<Relationships><Relationship Id="rId1" Target="worksheets/sumiu.xml"/></Relationships>'),
+    });
+    expect(() => lerXlsxRapido(dados)).toThrow(/não foi encontrada/);
+  });
 });

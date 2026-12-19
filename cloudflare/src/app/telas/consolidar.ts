@@ -41,10 +41,22 @@ function tamanho(bytes: number): string {
 
 type Etapa = 1 | 2 | 3 | 4;
 
+// Só um worker por vez: ele guarda a consolidação inteira na memória, então é encerrado ao
+// abrir a tela de novo ou ao sair dela (o resultado já ficou salvo no navegador).
+let workerAtivo: Worker | null = null;
+function encerrarWorker(): void {
+  workerAtivo?.terminate();
+  workerAtivo = null;
+}
+window.addEventListener("hashchange", () => {
+  if (!/^#\/(postos\/)?consolidar\b/.test(location.hash)) encerrarWorker();
+});
+
 export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp): void {
   const href = enderecoFavorito();
   let arquivos: File[] = [];
   let ocupado = false;
+  encerrarWorker();
   let worker: Worker | null = null;
   let consolidadoCom: string | null = null;
 
@@ -210,7 +222,11 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
   }
 
   function pedir(pedido: PedidoConsolidar, transferir: Transferable[] = []): Promise<MensagemConsolidar> {
-    if (!worker) worker = new Worker("/consolidar-worker.js", { type: "module" });
+    if (!worker || worker !== workerAtivo) {
+      encerrarWorker();
+      worker = new Worker("/consolidar-worker.js", { type: "module" });
+      workerAtivo = worker;
+    }
     const w = worker;
     return new Promise((resolver, rejeitar) => {
       const aoMensagem = (e: MessageEvent<MensagemConsolidar>) => {
@@ -270,6 +286,10 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
       const m = await pedir({ tipo: "consolidar", entradas, opcoes }, entradas.map((x) => x.bytes));
       if (m.tipo !== "fim") return;
       consolidadoCom = assinatura();
+      if (m.resumo.arquivos === 0) {
+        mostrarResultado(m.resumo, m.ignorados, opcoes, (performance.now() - inicio) / 1000, false);
+        return;
+      }
       const salvo: ConsolidacaoSalva = {
         geradoEm: new Date().toISOString(),
         arquivo: arquivos.length === 1 ? caminhoDe(arquivos[0]!) : `${arquivos.length} arquivos`,

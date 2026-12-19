@@ -51,7 +51,11 @@ function lerEstilosData(xml: string): boolean[] {
   const proprios = new Map<number, boolean>();
   // Só o bloco <numFmts>: os <numFmt> de dentro de <dxfs> (formatação condicional) não valem para as células.
   const formatos = xml.match(/<numFmts\b[^>]*>([\s\S]*?)<\/numFmts>/)?.[1] ?? "";
-  for (const m of formatos.matchAll(/<numFmt\b[^>]*numFmtId="(\d+)"[^>]*formatCode="([^"]*)"/g)) proprios.set(Number(m[1]), formatoEhData(desescapar(m[2]!)));
+  for (const m of formatos.matchAll(/<numFmt\b([^>]*)\/?>/g)) {
+    const id = m[1]!.match(/\bnumFmtId="(\d+)"/)?.[1];
+    const codigo = m[1]!.match(/\bformatCode="([^"]*)"/)?.[1];
+    if (id !== undefined && codigo !== undefined) proprios.set(Number(id), formatoEhData(desescapar(codigo)));
+  }
   const bloco = xml.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/)?.[1] ?? "";
   const estilos: boolean[] = [];
   for (const m of bloco.matchAll(/<xf\b([^>]*?)\/?>/g)) {
@@ -97,7 +101,7 @@ export function lerXlsxRapido(dados: Uint8Array, somente: string[] = []): AbaRap
   for (const m of texto(arquivos["xl/_rels/workbook.xml.rels"]).matchAll(/<Relationship\b([^>]*)\/?>/g)) {
     const id = m[1]!.match(/\bId="([^"]+)"/)?.[1];
     const alvo = m[1]!.match(/\bTarget="([^"]+)"/)?.[1];
-    if (id && alvo) alvos.set(id, alvo.replace(/^\/?(xl\/)?/, "xl/"));
+    if (id && alvo) alvos.set(id, alvo.startsWith("/") ? alvo.slice(1) : `xl/${alvo.replace(/^(\.\/)+/, "")}`);
   }
   const abas: Array<{ nome: string; caminho: string }> = [];
   for (const m of livro.matchAll(/<sheet\b([^>]*?)\/?>/g)) {
@@ -105,9 +109,10 @@ export function lerXlsxRapido(dados: Uint8Array, somente: string[] = []): AbaRap
     const rid = m[1]!.match(/\br:id="([^"]+)"/)?.[1] ?? m[1]!.match(/\b\w+:id="([^"]+)"/)?.[1] ?? "";
     abas.push({ nome, caminho: alvos.get(rid) ?? "" });
   }
-  const querida = new Set(somente.map((s) => s.toLowerCase()));
-  const algumaQuerida = abas.some((a) => querida.has(a.nome.toLowerCase()));
-  const ler = (nome: string) => !algumaQuerida || querida.has(nome.toLowerCase());
+  const chave = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+  const querida = new Set(somente.map(chave));
+  const algumaQuerida = abas.some((a) => querida.has(chave(a.nome)));
+  const ler = (nome: string) => !algumaQuerida || querida.has(chave(nome));
 
   let compartilhados: string[] | null = null;
   let estilosData: boolean[] | null = null;
@@ -115,7 +120,9 @@ export function lerXlsxRapido(dados: Uint8Array, somente: string[] = []): AbaRap
     if (!ler(nome)) return { nome, linhas: [] };
     compartilhados ??= lerCompartilhados(texto(arquivos["xl/sharedStrings.xml"]));
     estilosData ??= lerEstilosData(texto(arquivos["xl/styles.xml"]));
-    return { nome, linhas: lerAba(texto(arquivos[caminho]), compartilhados, estilosData, base1904) };
+    const xml = arquivos[caminho];
+    if (!xml) throw new Error(`A aba "${nome}" não foi encontrada dentro do arquivo (${caminho || "sem caminho"}).`);
+    return { nome, linhas: lerAba(texto(xml), compartilhados, estilosData, base1904) };
   });
 }
 
@@ -146,7 +153,7 @@ function lerAba(xml: string, compartilhados: string[], estilosData: boolean[], b
         valor = textoRico(interno.match(/<is\b[^>]*>([\s\S]*?)<\/is>/)?.[1] ?? "");
       } else {
         const v = interno.match(/<v\b[^>]*>([\s\S]*?)<\/v>/)?.[1];
-        if (v === undefined) continue;
+        if (v === undefined || v.trim() === "") continue;
         if (tipo === "s") valor = compartilhados[Number(v)] ?? null;
         else if (tipo === "str") valor = desescapar(v);
         else if (tipo === "b") valor = v === "1" || v === "true";

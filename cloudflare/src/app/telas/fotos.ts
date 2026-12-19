@@ -28,11 +28,18 @@ import {
   type FotosSalvas,
 } from "./postos-comum.js";
 
-type Filtro = SituacaoFotos | "pendentes" | "todos";
+type Filtro = SituacaoFotos | "pendentes" | "conferir" | "todos";
 type Coluna = "posto" | "situacao" | "fotos" | "ultima" | "deps" | "fora";
 
 const CHAVE_UI = "central-postos-fotos-ui-v1";
 const FILTROS: Filtro[] = ["pendentes", "nao_enviou", "so_antigas", "so_outros", "enviou", "todos"];
+
+function passa(situacao: SituacaoFotos, f: Filtro): boolean {
+  if (f === "todos") return true;
+  if (f === "pendentes") return situacao !== "enviou";
+  if (f === "conferir") return situacao === "so_antigas" || situacao === "so_outros";
+  return situacao === f;
+}
 
 const CLASSE: Record<SituacaoFotos, string> = {
   enviou: "situacao-boa",
@@ -206,7 +213,7 @@ export function renderizarFotos(container: HTMLElement, _ctx: ContextoApp, filtr
         kpi("enviou", "fotos-ponto-ok", "Enviaram", conta("enviou"), `${pct(conta("enviou"))} de ${formatarNumero(total)} postos`),
         kpi("nao_enviou", "fotos-ponto-erro", "Não enviaram", conta("nao_enviou"), `${pct(conta("nao_enviou"))} · pasta vazia`),
         kpi(
-          "pendentes",
+          "conferir",
           "fotos-ponto-aviso",
           "Precisam de conferência",
           conta("so_antigas") + conta("so_outros"),
@@ -261,9 +268,10 @@ export function renderizarFotos(container: HTMLElement, _ctx: ContextoApp, filtr
 
   function painelLista(r: ResultadoFotos): HTMLElement {
     const conta = (f: Filtro) =>
-      f === "todos" ? r.postos.length : f === "pendentes" ? r.postos.filter((p) => p.situacao !== "enviou").length : r.postos.filter((p) => p.situacao === f).length;
+      r.postos.filter((p) => passa(p.situacao, f)).length;
     const rotulo: Record<Filtro, string> = {
       pendentes: "Pendentes",
+      conferir: "Precisam de conferência",
       nao_enviou: "Não enviaram",
       so_antigas: "Só fotos antigas",
       so_outros: "Só outros arquivos",
@@ -312,7 +320,7 @@ export function renderizarFotos(container: HTMLElement, _ctx: ContextoApp, filtr
       const visiveis = ordenar(
         r.postos.filter(
           (p) =>
-            (filtro === "todos" || (filtro === "pendentes" ? p.situacao !== "enviou" : p.situacao === filtro)) &&
+            passa(p.situacao, filtro) &&
             (!soForaPadrao || p.foraDoPadrao > 0) &&
             (!termo || semAcento(`${p.posto} ${p.dependencias.join(" ")}`).includes(termo)),
         ),

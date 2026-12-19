@@ -16,9 +16,12 @@ async function operar<T>(modo: IDBTransactionMode, fazer: (d: IDBObjectStore) =>
   const banco = await abrir();
   try {
     return await new Promise<T>((resolver, rejeitar) => {
-      const pedido = fazer(banco.transaction(DEPOSITO, modo).objectStore(DEPOSITO));
-      pedido.onsuccess = () => resolver(pedido.result as T);
-      pedido.onerror = () => rejeitar(pedido.error);
+      // Só conta como feito quando a transação grava de fato (oncomplete), não no pedido.
+      const transacao = banco.transaction(DEPOSITO, modo);
+      const pedido = fazer(transacao.objectStore(DEPOSITO));
+      transacao.oncomplete = () => resolver(pedido.result as T);
+      transacao.onabort = () => rejeitar(transacao.error ?? pedido.error);
+      transacao.onerror = () => rejeitar(transacao.error ?? pedido.error);
     });
   } finally {
     banco.close();

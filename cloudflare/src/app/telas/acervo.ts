@@ -33,6 +33,7 @@ import {
 
 const CHAVE_UI = "central-postos-acervo-ui-v1";
 const POR_PAGINA = 50;
+const COMPARAR = new Intl.Collator("pt-BR", { numeric: true }).compare;
 
 type Visao = "postos" | "itens";
 type FiltroPostos = "todos" | SituacaoPosto | "sem_fotos";
@@ -314,7 +315,7 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: { posto?:
         .sort((x, y) => {
           const a = valor(x);
           const b = valor(y);
-          const c = typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "pt-BR");
+          const c = typeof a === "number" && typeof b === "number" ? a - b : COMPARAR(String(a), String(b));
           return prefs.asc ? c : -c;
         });
 
@@ -517,7 +518,7 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: { posto?:
         saida.sort((x, y) => {
           const a = x.v[k] ?? "";
           const b = y.v[k] ?? "";
-          const c = typeof a === "number" && typeof b === "number" ? a - b : String(a).localeCompare(String(b), "pt-BR", { numeric: true });
+          const c = typeof a === "number" && typeof b === "number" ? a - b : COMPARAR(String(a), String(b));
           return ascItens ? c : -c;
         });
       }

@@ -255,6 +255,15 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
     atualizar();
     const inicio = performance.now();
     const opcoes = opcoesAtuais();
+    // Mantém a tela ligada (e o computador acordado) enquanto lê; avisa antes de fechar a página.
+    let trava: { release(): Promise<void> } | null = null;
+    try {
+      trava = await (navigator as unknown as { wakeLock?: { request(t: "screen"): Promise<{ release(): Promise<void> }> } }).wakeLock?.request("screen") ?? null;
+    } catch {
+      trava = null;
+    }
+    const avisarSaida = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", avisarSaida);
     try {
       const entradas: EntradaConsolidar[] = [];
       for (const a of arquivos) entradas.push({ caminho: caminhoDe(a), bytes: await a.arrayBuffer() });
@@ -279,6 +288,8 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
     } finally {
       ocupado = false;
       painelProgresso.hidden = true;
+      window.removeEventListener("beforeunload", avisarSaida);
+      void trava?.release().catch(() => undefined);
       atualizar();
     }
   }

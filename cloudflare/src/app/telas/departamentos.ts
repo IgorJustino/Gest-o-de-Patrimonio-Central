@@ -1,9 +1,11 @@
 // Portal por departamento: o início escolhe CGPH ou CPAT, e cada departamento tem a sua página
 // de cards com os trabalhos do setor. Novos departamentos entram como mais uma entrada aqui.
 import { contarBens } from "../../nucleo/consulta.js";
+import { anoAtual, postosDoControle, tomSituacao } from "../../nucleo/controle-cpat.js";
 import { cabecalhoPagina, el, formatarNumero } from "../dom.js";
 import { lerLocal } from "../armazem-local.js";
 import type { ContextoApp } from "./comum.js";
+import { lerControleSalvo } from "./controle-cpat.js";
 import { CHAVE_LISTA, dataCurta, pendentesFotos, trilha, type ListaSalva } from "./postos-comum.js";
 
 interface Cartao {
@@ -72,8 +74,8 @@ export function renderizarInicio(container: HTMLElement, ctx: ContextoApp): void
       cartao({
         sigla: "CPAT",
         titulo: "CPAT",
-        descricao: "Patrimônio: listagem das planilhas e comparação com a CGPH",
-        itens: ["Buscar patrimônio", "Comparar as planilhas da CPAT e da CGPH", "Alterações, coletas e envio de planilha"],
+        descricao: "Patrimônio: inventários do exterior e da SERE, planilhas acompanhadas e conciliação",
+        itens: ["Inventário anual dos postos e histórico de alterações", "Inventário SERE e escritórios regionais", "Buscar, comparar e enviar planilhas"],
         href: "#/cpat",
         resumo: resumoPlanilhas(ctx),
       }),
@@ -117,13 +119,66 @@ export function renderizarCgph(container: HTMLElement, _ctx: ContextoApp): void 
 }
 
 export function renderizarCpat(container: HTMLElement, ctx: ContextoApp): void {
+  const secao = (titulo: string, descricao: string | HTMLElement, ...cartoes: HTMLElement[]) =>
+    el(
+      "section",
+      { classe: "depto-secao", attrs: { style: "margin: 24px 0 8px" } },
+      el("h2", { texto: titulo, attrs: { style: "margin: 0 0 4px; font-size: 18px" } }),
+      typeof descricao === "string" ? el("p", { classe: "suave", texto: descricao, attrs: { style: "margin: 0 0 12px" } }) : descricao,
+      el("div", { classe: "depto-grade" }, ...cartoes),
+    );
   container.append(
     trilha([["Início", "#/"], ["CPAT", null]]),
-    cabecalhoPagina("CPAT", { subtitulo: "Coordenação de Patrimônio" }),
-    resumoPlanilhas(ctx),
-    el(
-      "div",
-      { classe: "depto-grade" },
+    cabecalhoPagina("CPAT", { subtitulo: "Coordenação de Patrimônio, Arquitetura e Engenharia" }),
+    secao(
+      "Inventário Exterior",
+      "Postos no exterior: situação do inventário anual, planilhas gravadas no SharePoint e o acervo consolidado",
+      cartao({
+        sigla: "🌐",
+        titulo: "Inventário anual dos postos",
+        descricao: "Quem entregou, quem falta, e quais planilhas foram gravadas depois da última consolidação",
+        href: "#/cpat/controle",
+        resumo: resumoControle(),
+        acoes: [
+          ["Situação por posto", "#/cpat/controle"],
+          ["Histórico de alterações", "#/cpat/controle?aba=historico"],
+        ],
+      }),
+      cartao({
+        sigla: "📦",
+        titulo: "Planilhas dos postos",
+        descricao: "Consolidar as planilhas do SharePoint e ver o acervo por posto",
+        href: "#/postos",
+        resumo: resumoPostos(),
+        acoes: [
+          ["Consolidar", "#/postos/consolidar"],
+          ["Painel", "#/postos/painel"],
+          ["Lista do acervo", "#/postos/acervo"],
+        ],
+      }),
+    ),
+    secao(
+      "Inventário SERE",
+      "Unidades da Secretaria de Estado em Brasília e escritórios regionais",
+      cartao({
+        sigla: "🏛",
+        titulo: "Inventário SERE",
+        descricao: "Entrega do inventário anual por unidade, prédio e andar",
+        href: "#/cpat/controle?aba=sere",
+        acoes: [
+          ["Unidades da SERE", "#/cpat/controle?aba=sere"],
+          ["Escritórios regionais", "#/cpat/controle?aba=regionais"],
+        ],
+      }),
+    ),
+    secao(
+      "Planilhas acompanhadas",
+      el(
+        "div",
+        { attrs: { style: "margin: 0 0 12px" } },
+        el("p", { classe: "suave", texto: "Inventário da CPAT e acervo da CGPH guardados no servidor: busca, comparação e versões", attrs: { style: "margin: 0" } }),
+        resumoPlanilhas(ctx),
+      ),
       cartao({ sigla: "🔎", titulo: "Buscar", descricao: "Procure um patrimônio em todas as planilhas acompanhadas", href: "#/buscar" }),
       cartao({ sigla: "⇄", titulo: "Comparar", descricao: "Compare a planilha da CPAT com a da CGPH, campo a campo", href: "#/comparar" }),
       cartao({
@@ -138,5 +193,24 @@ export function renderizarCpat(container: HTMLElement, ctx: ContextoApp): void {
       }),
       cartao({ sigla: "⬆", titulo: "Enviar planilha", descricao: "Carregue uma nova versão de uma planilha acompanhada", href: "#/enviar" }),
     ),
+    secao(
+      "Conciliação contábil",
+      "Planilhas de conciliação por posto e mês",
+      cartao({ sigla: "🧾", titulo: "Conciliação contábil", descricao: "Lista das planilhas da biblioteca CONCILIAÇÃO CONTÁBIL", href: "#/cpat/controle?aba=conciliacao" }),
+    ),
   );
+}
+
+function resumoControle(): HTMLElement {
+  const p = el("p", { classe: "postos-cartao-meta", texto: 'Carregue o controle com o favorito "Ler controle da CPAT"' });
+  void lerControleSalvo().then((c) => {
+    if (!c) return;
+    const postos = postosDoControle(c);
+    const ano = anoAtual(c.postos);
+    if (!ano) return;
+    const recebidos = postos.filter((x) => tomSituacao(x.anos[ano] ?? "") === "ok").length;
+    const ativos = postos.filter((x) => tomSituacao(x.anos[ano] ?? "") !== "fora").length;
+    p.textContent = `Inventário ${ano}: ${formatarNumero(recebidos)} de ${formatarNumero(ativos)} postos entregaram · lido em ${dataCurta(c.geradoEm)}`;
+  });
+  return p;
 }

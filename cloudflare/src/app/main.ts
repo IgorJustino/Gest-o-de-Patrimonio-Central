@@ -7,7 +7,8 @@ import { analisarHash, type NomeTela } from "./rotas.js";
 import { renderizarAlteracoes } from "./telas/alteracoes.js";
 import { renderizarBuscar } from "./telas/buscar.js";
 import { renderizarCadastro } from "./telas/cadastro.js";
-import { faixaAcervo, faixaFontes } from "./telas/faixa-mudancas.js";
+import { ABAS_CONTROLE, renderizarControle, type AbaControle } from "./telas/controle-cpat.js";
+import { faixaAcervo, faixaFontes, faixaSharePoint } from "./telas/faixa-mudancas.js";
 import { renderizarCarga } from "./telas/carga.js";
 import { renderizarColetas } from "./telas/coletas.js";
 import { renderizarComparar } from "./telas/comparar.js";
@@ -228,6 +229,14 @@ async function renderizarRota(): Promise<void> {
     case "postos-versoes":
       pronto = renderizarVersoes(conteudo, ctx);
       break;
+    case "cpat-controle":
+      pronto = renderizarControle(
+        conteudo,
+        ctx,
+        ABAS_CONTROLE.some(([id]) => id === rota.aba) ? (rota.aba as AbaControle) : "exterior",
+        rota.desde ?? "",
+      );
+      break;
     case "postos-mudancas":
       pronto = renderizarMudancasAcervo(conteudo, ctx, rota.posto);
       break;
@@ -298,6 +307,10 @@ async function colocarFaixaMudancas(rota: ReturnType<typeof analisarHash>, pront
     if (FAIXA_ACERVO.has(rota.tela) || rota.tela === "inicio") {
       const a = await faixaAcervo(rota.tela === "postos-acervo" ? rota.posto : undefined);
       if (a) faixas.push(a);
+    }
+    if (FAIXA_ACERVO.has(rota.tela) || rota.tela === "cpat" || rota.tela === "inicio") {
+      const s = await faixaSharePoint();
+      if (s) faixas.push(s);
     }
     if (minha !== geracao || faixas.length === 0) return;
     const cab = conteudo.querySelector(".cabecalho-pagina");

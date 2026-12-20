@@ -39,6 +39,7 @@
   - [9.3. Conciliação de planilhas](/Dados/9.3.Conciliacao.md)
   - [9.4. Consolidação das planilhas dos postos](/Dados/9.4.Consolidacao.md)
   - [9.5. Verificação das fotos do AHAR](/Dados/9.5.FotosAhar.md)
+  - [9.6. Controle dos inventários da CPAT](/Dados/9.6.ControleInventarios.md)
 
 - **10. Qualidade**
   - [10.1. Estratégia de testes](/Qualidade/10.1.EstrategiaDeTestes.md)

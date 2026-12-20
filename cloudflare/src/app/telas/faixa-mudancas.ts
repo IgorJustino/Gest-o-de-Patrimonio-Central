@@ -2,11 +2,13 @@
 // atualização anterior. Nos postos compara a consolidação atual com a anterior (guardadas
 // neste navegador); nas planilhas da CPAT e da CGPH usa as alterações da última coleta.
 import { compararListas, mostrarValor, type ComparacaoListas, type ExemploItem, type ItemModificado } from "../../nucleo/versoes-acervo.js";
+import { alteracoesDoControle, resumoAlteracoes } from "../../nucleo/controle-cpat.js";
 import type { Estado } from "../../tipos.js";
 import { listarAlteracoes } from "../api.js";
 import { lerLocal } from "../armazem-local.js";
 import { el, formatarData, formatarNumero } from "../dom.js";
 import { linkAlteracoes } from "../rotas.js";
+import { lerControleSalvo } from "./controle-cpat.js";
 import { CHAVE_LISTA, CHAVE_LISTA_ANTERIOR, dataHora, type ListaSalva } from "./postos-comum.js";
 
 const MOSTRAR = 8;
@@ -31,6 +33,8 @@ const CSS = `
 .faixa-mud-fonte-cab { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 6px; }
 .faixa-mud-botao { margin-left: auto; }
 .faixa-mud-tipo { font-size: 12px; font-weight: 600; }
+.faixa-mud-lista-postos { margin: 6px 0 10px; padding-left: 18px; font-size: 13.5px; }
+.faixa-mud-lista-postos li { margin: 3px 0; }
 .faixa-mud-tipo.tipo-incluido { color: var(--ok); }
 .faixa-mud-tipo.tipo-removido { color: var(--erro); }
 .faixa-mud-tipo.tipo-alterado { color: var(--aviso); }
@@ -206,4 +210,53 @@ export function faixaFontes(estado: Estado | null): HTMLElement | null {
     }
   });
   return det;
+}
+
+/**
+ * Faixa do SharePoint da CPAT: quais postos gravaram as planilhas depois da última consolidação
+ * (pelo Histórico de Alterações lido com o favorito "Ler controle da CPAT"). Sem o controle, nada.
+ */
+export async function faixaSharePoint(): Promise<HTMLElement | null> {
+  garantirEstilo();
+  const [controle, lista] = await Promise.all([lerControleSalvo(), lerLocal<ListaSalva>(CHAVE_LISTA).catch(() => null)]);
+  if (!controle?.historico) return null;
+  const desde = lista?.geradoEm ?? new Date(Date.now() - 30 * 86_400_000).toISOString();
+  const alteracoes = alteracoesDoControle(controle).filter((a) => !a.copiaHistorico && a.data > desde);
+  const porPosto = [...resumoAlteracoes(alteracoes).values()].sort((a, b) => b.ultima.localeCompare(a.ultima));
+  const quando = lista ? `depois da consolidação de ${dataHora(lista.geradoEm)}` : "nos últimos 30 dias";
+  const resumo = el(
+    "summary",
+    {},
+    el("span", { classe: "faixa-mud-titulo", texto: `Planilhas dos postos gravadas no SharePoint ${quando}` }),
+    porPosto.length
+      ? chip(`${formatarNumero(porPosto.length)} postos · ${formatarNumero(alteracoes.length)} gravações`, "faixa-mud-alterado")
+      : chip("nenhuma", "suave"),
+  );
+  const corpo = el(
+    "div",
+    { classe: "faixa-mud-corpo" },
+    el(
+      "p",
+      { classe: "suave" },
+      `Pelo Histórico de Alterações lido em ${dataHora(controle.geradoEm)}. `,
+      porPosto.length && lista ? "Para a lista do acervo refletir essas mudanças, colete e consolide de novo." : "",
+    ),
+    porPosto.length
+      ? el(
+          "ul",
+          { classe: "faixa-mud-lista-postos" },
+          ...porPosto.slice(0, 12).map((p) =>
+            el("li", {}, el("strong", { texto: p.posto }), ` · ${dataHora(p.ultima)} · ${p.vezes} ${p.vezes === 1 ? "gravação" : "gravações"} · ${p.arquivos.join(", ")}`),
+          ),
+          ...(porPosto.length > 12 ? [el("li", { classe: "suave", texto: `e mais ${porPosto.length - 12} postos…` })] : []),
+        )
+      : "",
+    el(
+      "div",
+      { classe: "acoes" },
+      botaoComparar(`#/cpat/controle?aba=historico&desde=${lista ? "consolidacao" : "30"}`, "Ver no histórico"),
+      el("a", { classe: "secundario compacto botao", texto: "Controle dos inventários", attrs: { href: "#/cpat/controle" } }),
+    ),
+  );
+  return el("details", { classe: "faixa-mud" }, resumo, corpo);
 }

@@ -6,6 +6,7 @@ import { analisarHash, type NomeTela } from "./rotas.js";
 import { renderizarAlteracoes } from "./telas/alteracoes.js";
 import { renderizarBuscar } from "./telas/buscar.js";
 import { renderizarCadastro } from "./telas/cadastro.js";
+import { faixaAcervo, faixaFontes } from "./telas/faixa-mudancas.js";
 import { renderizarCarga } from "./telas/carga.js";
 import { renderizarColetas } from "./telas/coletas.js";
 import { renderizarComparar } from "./telas/comparar.js";
@@ -26,7 +27,7 @@ import { renderizarPostos } from "./telas/postos.js";
 import { renderizarAcervo } from "./telas/acervo.js";
 import { renderizarCgph, renderizarCpat, renderizarInicio } from "./telas/departamentos.js";
 import { renderizarPainelAcervo } from "./telas/painel-acervo.js";
-import { renderizarVersoes } from "./telas/versoes.js";
+import { renderizarMudancasAcervo, renderizarVersoes } from "./telas/versoes.js";
 
 const CHAVE_TEMA = "central-tema";
 
@@ -165,9 +166,14 @@ function criarContexto(): ContextoApp {
   };
 }
 
+let geracao = 0;
+
 async function renderizarRota(): Promise<void> {
+  const minha = ++geracao;
+  let pronto: Promise<unknown> | undefined;
   const rota = analisarHash(window.location.hash);
   definirMenuAberto(false);
+  atualizarNavegacao(rota.tela);
   limparElemento(conteudo);
 
   if (rota.tela === "entrar") {
@@ -215,10 +221,13 @@ async function renderizarRota(): Promise<void> {
       renderizarCpat(conteudo, ctx);
       break;
     case "postos-painel":
-      void renderizarPainelAcervo(conteudo, ctx);
+      pronto = renderizarPainelAcervo(conteudo, ctx);
       break;
     case "postos-versoes":
-      void renderizarVersoes(conteudo, ctx);
+      pronto = renderizarVersoes(conteudo, ctx);
+      break;
+    case "postos-mudancas":
+      pronto = renderizarMudancasAcervo(conteudo, ctx, rota.posto);
       break;
     case "buscar": {
       const inicial = buscaPendente;
@@ -266,8 +275,34 @@ async function renderizarRota(): Promise<void> {
       renderizarFotos(conteudo, ctx, rota.filtro);
       break;
     case "postos-acervo":
-      void renderizarAcervo(conteudo, ctx, { posto: rota.posto, q: rota.q, campo: rota.campo, pais: rota.pais, dep: rota.dep });
+      pronto = renderizarAcervo(conteudo, ctx, { posto: rota.posto, q: rota.q, campo: rota.campo, pais: rota.pais, dep: rota.dep });
       break;
+  }
+  void colocarFaixaMudancas(rota, pronto, minha);
+}
+
+/** Telas que mostram no topo o que mudou desde a atualização anterior. */
+const FAIXA_ACERVO = new Set<string>(["postos", "postos-painel", "postos-acervo", "cgph"]);
+const FAIXA_FONTES = new Set<string>(["inicio", "cgph", "cpat", "buscar", "cadastro", "carga", "ocorrencias", "comparar"]);
+
+async function colocarFaixaMudancas(rota: ReturnType<typeof analisarHash>, pronto: Promise<unknown> | undefined, minha: number): Promise<void> {
+  try {
+    await pronto;
+    const faixas: HTMLElement[] = [];
+    if (FAIXA_FONTES.has(rota.tela)) {
+      const f = faixaFontes(estadoAtual);
+      if (f) faixas.push(f);
+    }
+    if (FAIXA_ACERVO.has(rota.tela) || rota.tela === "inicio") {
+      const a = await faixaAcervo(rota.tela === "postos-acervo" ? rota.posto : undefined);
+      if (a) faixas.push(a);
+    }
+    if (minha !== geracao || faixas.length === 0) return;
+    const cab = conteudo.querySelector(".cabecalho-pagina");
+    if (cab) cab.after(...faixas);
+    else conteudo.prepend(...faixas);
+  } catch {
+    // A faixa é um extra: se falhar, a tela continua igual.
   }
 }
 

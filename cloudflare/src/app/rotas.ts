@@ -19,6 +19,7 @@ export type NomeTela =
   | "postos-acervo"
   | "postos-painel"
   | "postos-versoes"
+  | "postos-mudancas"
   | "postos-consolidar";
 
 export interface FiltroAcervo {
@@ -61,6 +62,7 @@ export type Rota =
   | ({ tela: "postos-acervo" } & FiltroAcervo)
   | { tela: "postos-painel" }
   | { tela: "postos-versoes" }
+  | { tela: "postos-mudancas"; posto?: string }
   | { tela: "postos-consolidar" };
 
 function inteiroPositivo(valor: string | null): number | undefined {
@@ -91,6 +93,10 @@ export function analisarHash(hashBruto: string): Rota {
   if (caminho === "/cpat") return { tela: "cpat" };
   if (caminho === "/postos/painel") return { tela: "postos-painel" };
   if (caminho === "/postos/versoes") return { tela: "postos-versoes" };
+  if (caminho === "/postos/mudancas") {
+    const posto = new URLSearchParams(queryBruta).get("posto")?.trim();
+    return posto ? { tela: "postos-mudancas", posto } : { tela: "postos-mudancas" };
+  }
   if (caminho === "/comparar") {
     const params = new URLSearchParams(queryBruta);
     const rota: Rota = { tela: "comparar" };

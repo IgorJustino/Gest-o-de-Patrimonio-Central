@@ -28,6 +28,17 @@ export interface DiferencaPosto {
   depois: number;
   novos: number;
   sairam: number;
+  modificados: number;
+}
+
+export interface MudancaCampo {
+  campo: string;
+  antes: string;
+  depois: string;
+}
+
+export interface ItemModificado extends ExemploItem {
+  mudancas: MudancaCampo[];
 }
 
 export interface ExemploItem {
@@ -47,11 +58,31 @@ export interface ComparacaoListas {
   postos: DiferencaPosto[];
   exemplosNovos: ExemploItem[];
   exemplosSairam: ExemploItem[];
+  /** Itens que estão nas duas versões com algum campo diferente (fora as colunas de cálculo). */
+  modificados: number;
+  exemplosModificados: ItemModificado[];
 }
 
 interface Contagem {
   vezes: number;
   exemplo: ExemploItem;
+  valores: Array<string | number | null>;
+}
+
+/** Colunas que a planilha recalcula sozinha (depreciação, valor atual, meses): mudam sem ninguém mexer no bem. */
+const RE_CALCULO = /^(valor atual|valor residual|vida util|depr|baixa.?virt|data.?incorp.?fict|meses|coluna vazia|\()/;
+
+/** Valor comparável: datas e números como texto estável, espaços unidos. */
+function textoValor(v: unknown): string {
+  if (v === null || v === undefined) return "";
+  if (typeof v === "number") return String(Math.round(v * 100) / 100);
+  return String(v).replace(/\s+/g, " ").trim();
+}
+
+/** Valor para mostrar: datas ISO viram dd/mm/aaaa. */
+export function mostrarValor(v: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(T00:00:00(\.000)?Z)?$/.exec(v);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : v || "(vazio)";
 }
 
 function contar(lista: ListaAcervo, porNumero: boolean): { porPosto: Map<string, number>; chaves: Map<string, Contagem> } {
@@ -68,7 +99,7 @@ function contar(lista: ListaAcervo, porNumero: boolean): { porPosto: Map<string,
     const chave = `${posto}|${id}`;
     const c = chaves.get(chave);
     if (c) c.vezes++;
-    else chaves.set(chave, { vezes: 1, exemplo: { posto, numero: iNum >= 0 ? String(item.v[iNum] ?? "") : "", descricao } });
+    else chaves.set(chave, { vezes: 1, exemplo: { posto, numero: iNum >= 0 ? String(item.v[iNum] ?? "") : "", descricao }, valores: item.v });
   }
   for (const p of lista.postos) if (!porPosto.has(p.nome)) porPosto.set(p.nome, 0);
   return { porPosto, chaves };
@@ -82,7 +113,7 @@ export function compararListas(antes: ListaAcervo, depois: ListaAcervo, maxExemp
   const dif = (nome: string) => {
     let p = postos.get(nome);
     if (!p) {
-      p = { nome, antes: a.porPosto.get(nome) ?? 0, depois: d.porPosto.get(nome) ?? 0, novos: 0, sairam: 0 };
+      p = { nome, antes: a.porPosto.get(nome) ?? 0, depois: d.porPosto.get(nome) ?? 0, novos: 0, sairam: 0, modificados: 0 };
       postos.set(nome, p);
     }
     return p;
@@ -107,6 +138,29 @@ export function compararListas(antes: ListaAcervo, depois: ListaAcervo, maxExemp
       if (exemplosSairam.length < maxExemplos) exemplosSairam.push(c.exemplo);
     }
   }
+  // Modificados: o mesmo item (uma vez só em cada versão), coluna a coluna pelo título.
+  const colunasComuns: Array<{ titulo: string; ia: number; id: number }> = [];
+  depois.colunas.forEach((c, id) => {
+    if (RE_CALCULO.test(semAcento(c.titulo))) return;
+    const ia = antes.colunas.findIndex((x) => x.chave === c.chave);
+    if (ia >= 0) colunasComuns.push({ titulo: c.titulo, ia, id });
+  });
+  const exemplosModificados: ItemModificado[] = [];
+  let modificados = 0;
+  for (const [chave, cd] of d.chaves) {
+    const ca = a.chaves.get(chave);
+    if (!ca || ca.vezes !== 1 || cd.vezes !== 1) continue;
+    const mudancas: MudancaCampo[] = [];
+    for (const col of colunasComuns) {
+      const va = textoValor(ca.valores[col.ia]);
+      const vd = textoValor(cd.valores[col.id]);
+      if (va !== vd) mudancas.push({ campo: col.titulo, antes: va, depois: vd });
+    }
+    if (mudancas.length === 0) continue;
+    modificados++;
+    dif(cd.exemplo.posto).modificados++;
+    if (exemplosModificados.length < maxExemplos) exemplosModificados.push({ ...cd.exemplo, mudancas });
+  }
   for (const nome of new Set([...a.porPosto.keys(), ...d.porPosto.keys()])) {
     if ((a.porPosto.get(nome) ?? 0) !== (d.porPosto.get(nome) ?? 0)) dif(nome);
   }
@@ -116,9 +170,13 @@ export function compararListas(antes: ListaAcervo, depois: ListaAcervo, maxExemp
     totalDepois: depois.itens.length,
     novos,
     sairam,
-    postos: [...postos.values()].sort((x, y) => y.novos + y.sairam - (x.novos + x.sairam) || x.nome.localeCompare(y.nome, "pt-BR")),
+    postos: [...postos.values()].sort(
+      (x, y) => y.novos + y.sairam + y.modificados - (x.novos + x.sairam + x.modificados) || x.nome.localeCompare(y.nome, "pt-BR"),
+    ),
     exemplosNovos,
     exemplosSairam,
+    modificados,
+    exemplosModificados,
   };
 }
 

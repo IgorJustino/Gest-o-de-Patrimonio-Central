@@ -7,12 +7,13 @@ import {
 import { CONFIG_COLETA_PADRAO, enderecoFavorito } from "../coleta-sharepoint.js";
 import type { EntradaConsolidar, MensagemConsolidar, PedidoConsolidar } from "../consolidar-worker.js";
 import { cabecalhoPagina, caixaAviso, caixaErro, el, formatarNumero, limparElemento } from "../dom.js";
-import { gravarLocal } from "../armazem-local.js";
+import { gravarLocal, lerLocal } from "../armazem-local.js";
 import { botaoSalvarAcervo } from "./versoes.js";
 import type { ContextoApp } from "./comum.js";
 import {
   CHAVE_CONSOLIDAR,
   CHAVE_LISTA,
+  CHAVE_LISTA_ANTERIOR,
   abasPostos,
   avisoLocal,
   caixaFavorito,
@@ -300,6 +301,8 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
       };
       gravar(CHAVE_CONSOLIDAR, salvo);
       const lista: ListaSalva = { geradoEm: salvo.geradoEm, arquivo: salvo.arquivo, soAtivos: salvo.soAtivos, soAcervo: salvo.soAcervo, lista: m.lista };
+      const velha = await lerLocal<ListaSalva>(CHAVE_LISTA).catch(() => null);
+      if (velha?.lista && velha.geradoEm !== lista.geradoEm) await gravarLocal(CHAVE_LISTA_ANTERIOR, velha);
       const guardada = await gravarLocal(CHAVE_LISTA, lista);
       mostrarResultado(m.resumo, m.ignorados, opcoes, (performance.now() - inicio) / 1000, guardada ? lista : null);
     } catch (erro) {

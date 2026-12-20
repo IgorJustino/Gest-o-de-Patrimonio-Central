@@ -1,9 +1,9 @@
 // Versões salvas: cada consolidação do acervo ou lista de fotos do AHAR que o usuário guardou
 // neste navegador. Dá para abrir uma versão antiga (ela volta a ser a atual) ou comparar duas.
 import { ROTULO_SITUACAO_FOTOS, type SituacaoFotos } from "../../nucleo/fotos-ahar.js";
-import { compararFotos, compararListas } from "../../nucleo/versoes-acervo.js";
+import { compararFotos, compararListas, mostrarValor } from "../../nucleo/versoes-acervo.js";
 import { gravarLocal, lerLocal } from "../armazem-local.js";
-import { cabecalhoPagina, el, formatarNumero, limparElemento } from "../dom.js";
+import { cabecalhoPagina, el, envolverTabela, formatarNumero, limparElemento } from "../dom.js";
 import { linkAcervo } from "../rotas.js";
 import { apagarVersao, lerVersao, listarVersoes, renomearVersao, salvarVersao, versaoSalva, type MetaVersao, type TipoVersao } from "../versoes.js";
 import type { ContextoApp } from "./comum.js";
@@ -11,6 +11,7 @@ import {
   CHAVE_CONSOLIDAR,
   CHAVE_FOTOS,
   CHAVE_LISTA,
+  CHAVE_LISTA_ANTERIOR,
   abasPostos,
   avisoLocal,
   dataHora,
@@ -74,6 +75,27 @@ export function botaoSalvarFotos(salvo: FotosSalvas): HTMLElement {
 }
 
 const ATUAL = "atual";
+const ANTERIOR = "anterior";
+
+/** Comparação completa da consolidação atual com a anterior (o botão Comparar da faixa). */
+export async function renderizarMudancasAcervo(container: HTMLElement, _ctx: ContextoApp, posto?: string): Promise<void> {
+  container.append(
+    abasPostos("versoes"),
+    cabecalhoPagina(posto ? `O que mudou em ${posto}` : "O que mudou no acervo", {
+      subtitulo: "Consolidação atual comparada com a anterior, item a item",
+    }),
+  );
+  const destino = el("div", {});
+  container.append(destino, el("p", {}, el("a", { texto: "Comparar outras versões salvas", attrs: { href: "#/postos/versoes" } })));
+  const anterior = await lerLocal<ListaSalva>(CHAVE_LISTA_ANTERIOR);
+  if (!anterior) {
+    destino.appendChild(
+      el("p", { classe: "aviso", texto: "Ainda não há consolidação anterior: a comparação aparece a partir da próxima vez que você consolidar." }),
+    );
+    return;
+  }
+  await compararAcervo(destino, ANTERIOR, ATUAL, posto);
+}
 
 export async function renderizarVersoes(container: HTMLElement, ctx: ContextoApp): Promise<void> {
   const corpo = el("div");
@@ -208,17 +230,34 @@ function secao(ctx: ContextoApp, tipo: TipoVersao, titulo: string, versoes: Meta
 
 async function carregarLista(id: string): Promise<ListaSalva | null> {
   if (id === ATUAL) return lerLocal<ListaSalva>(CHAVE_LISTA);
+  if (id === ANTERIOR) return lerLocal<ListaSalva>(CHAVE_LISTA_ANTERIOR);
   return (await lerVersao<DadosAcervo>(id))?.lista ?? null;
 }
 
-async function compararAcervo(destino: HTMLElement, idAntes: string, idDepois: string): Promise<void> {
+async function compararAcervo(destino: HTMLElement, idAntes: string, idDepois: string, posto?: string): Promise<void> {
   const [a, d] = await Promise.all([carregarLista(idAntes), carregarLista(idDepois)]);
   limparElemento(destino);
   if (!a || !d) {
     destino.appendChild(el("p", { classe: "aviso", texto: "Não foi possível abrir uma das versões." }));
     return;
   }
-  const c = compararListas(a.lista, d.lista);
+  const todos = compararListas(a.lista, d.lista, 5000);
+  const doPosto = <T extends { posto: string }>(l: T[]) => (posto ? l.filter((e) => e.posto === posto) : l);
+  const pp = posto ? todos.postos.find((p) => p.nome === posto) : undefined;
+  const c = posto
+    ? {
+        ...todos,
+        totalAntes: pp?.antes ?? 0,
+        totalDepois: pp?.depois ?? 0,
+        novos: pp?.novos ?? 0,
+        sairam: pp?.sairam ?? 0,
+        modificados: pp?.modificados ?? 0,
+        postos: pp ? [pp] : [],
+        exemplosNovos: doPosto(todos.exemplosNovos),
+        exemplosSairam: doPosto(todos.exemplosSairam),
+        exemplosModificados: doPosto(todos.exemplosModificados),
+      }
+    : todos;
   const kpi = (r: string, v: string, classe = "") => el("div", { classe: "fotos-kpi-btn" }, el("div", { classe: "kpi-rotulo", texto: r }), el("div", { classe: `kpi-valor ${classe}`, texto: v }));
   const sinal = (n: number) => (n > 0 ? `+${formatarNumero(n)}` : formatarNumero(n));
   const exemplos = (titulo: string, lst: typeof c.exemplosNovos, total: number) =>
@@ -242,7 +281,9 @@ async function compararAcervo(destino: HTMLElement, idAntes: string, idDepois: s
       kpi("Depois", formatarNumero(c.totalDepois)),
       kpi("Itens novos", sinal(c.novos), c.novos ? "num-mais" : ""),
       kpi("Itens que saíram", c.sairam ? `−${formatarNumero(c.sairam)}` : "0", c.sairam ? "num-menos" : ""),
+      kpi("Modificados", formatarNumero(c.modificados), c.modificados ? "faixa-mud-alterado" : ""),
     ),
+    el("p", { classe: "suave", texto: `Consolidação de ${dataHora(a.geradoEm)} comparada com a de ${dataHora(d.geradoEm)}. Modificados: o mesmo item com algum campo diferente; colunas de cálculo (depreciação, valor atual, meses) não contam.` }),
     c.postos.length === 0
       ? el("p", { texto: "Nenhuma diferença entre as duas versões." })
       : el(
@@ -251,7 +292,7 @@ async function compararAcervo(destino: HTMLElement, idAntes: string, idDepois: s
           el(
             "table",
             { classe: "tabela fotos-tabela" },
-            el("thead", {}, el("tr", {}, ...["Posto", "Antes", "Depois", "Novos", "Saíram"].map((t, i) => el("th", { classe: i ? "num" : "", texto: t, attrs: { scope: "col" } })))),
+            el("thead", {}, el("tr", {}, ...["Posto", "Antes", "Depois", "Novos", "Saíram", "Modificados"].map((t, i) => el("th", { classe: i ? "num" : "", texto: t, attrs: { scope: "col" } })))),
             el(
               "tbody",
               {},
@@ -264,6 +305,7 @@ async function compararAcervo(destino: HTMLElement, idAntes: string, idDepois: s
                   el("td", { classe: "num", texto: formatarNumero(p.depois) }),
                   el("td", { classe: `num${p.novos ? " num-mais" : " suave"}`, texto: p.novos ? `+${formatarNumero(p.novos)}` : "0" }),
                   el("td", { classe: `num${p.sairam ? " num-menos" : " suave"}`, texto: p.sairam ? `−${formatarNumero(p.sairam)}` : "0" }),
+                  el("td", { classe: `num${p.modificados ? "" : " suave"}`, texto: formatarNumero(p.modificados) }),
                 ),
               ),
             ),
@@ -271,6 +313,38 @@ async function compararAcervo(destino: HTMLElement, idAntes: string, idDepois: s
         ),
     exemplos("Itens novos", c.exemplosNovos, c.novos) ?? "",
     exemplos("Itens que saíram", c.exemplosSairam, c.sairam) ?? "",
+    c.exemplosModificados.length
+      ? el(
+          "details",
+          { classe: "acervo-campos", attrs: { open: "" } },
+          el("summary", { texto: `Itens modificados (${formatarNumero(c.modificados)}${c.modificados > c.exemplosModificados.length ? `, mostrando ${c.exemplosModificados.length}` : ""})` }),
+          envolverTabela(
+            el(
+              "table",
+              { classe: "tabela fotos-tabela" },
+              el("thead", {}, el("tr", {}, ...["Posto", "Número", "Descrição", "Campo", "Antes", "Depois"].map((t) => el("th", { texto: t, attrs: { scope: "col" } })))),
+              el(
+                "tbody",
+                {},
+                ...c.exemplosModificados.flatMap((e) =>
+                  e.mudancas.map((m, i) =>
+                    el(
+                      "tr",
+                      {},
+                      el("td", { texto: i ? "" : e.posto }),
+                      el("td", { texto: i ? "" : e.numero }),
+                      el("td", { texto: i ? "" : e.descricao }),
+                      el("td", { texto: m.campo }),
+                      el("td", { classe: "num-menos", texto: mostrarValor(m.antes) }),
+                      el("td", { classe: "num-mais", texto: mostrarValor(m.depois) }),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        )
+      : "",
   );
 }
 

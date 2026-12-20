@@ -11,6 +11,8 @@ export const CHAVE_FOTOS = "central-postos-fotos-ultimo-v1";
 export const CHAVE_CONSOLIDAR = "central-postos-consolidar-ultimo-v1";
 /** Chave no IndexedDB (armazem-local) da lista do acervo da última consolidação. */
 export const CHAVE_LISTA = "lista-acervo-v1";
+/** A lista da consolidação anterior, guardada sozinha a cada nova consolidação, para mostrar o que mudou. */
+export const CHAVE_LISTA_ANTERIOR = "lista-acervo-anterior-v1";
 
 export interface FotosSalvas {
   arquivo: string;

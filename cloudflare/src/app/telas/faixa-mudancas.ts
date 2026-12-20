@@ -136,6 +136,11 @@ export async function faixaAcervo(posto?: string): Promise<HTMLElement | null> {
   return el("details", { classe: "faixa-mud", attrs: { "aria-label": "O que mudou desde a consolidação anterior" } }, resumo, corpo);
 }
 
+/** "CGPH - Acervo AHAR (uso interno)" vira "CGPH". */
+function nomeCurto(nome: string): string {
+  return nome.split(/\s+[-–]\s+/)[0] || nome;
+}
+
 const ROTULO_TIPO: Record<string, string> = { incluido: "Novo", removido: "Saiu", alterado: "Modificado" };
 
 /** Faixa das planilhas coletadas (CPAT e CGPH): o que a última coleta de cada uma mudou. */
@@ -143,15 +148,17 @@ export function faixaFontes(estado: Estado | null): HTMLElement | null {
   garantirEstilo();
   const fontes = (estado?.fontes ?? []).filter((f) => f.atual && f.atual.base !== null);
   if (fontes.length === 0) return null;
-  const tot = fontes.reduce(
-    (s, f) => ({ i: s.i + f.atual!.incluidos, r: s.r + f.atual!.removidos, a: s.a + f.atual!.alterados }),
-    { i: 0, r: 0, a: 0 },
-  );
+  // Sem somar as planilhas: a da CGPH é parte da CPAT, e o mesmo bem apareceria duas vezes.
+  const semMudanca = fontes.every((f) => f.atual!.incluidos + f.atual!.removidos + f.atual!.alterados === 0);
   const resumo = el(
     "summary",
     {},
     el("span", { classe: "faixa-mud-titulo", texto: "O que mudou na última atualização das planilhas" }),
-    ...(tot.i + tot.r + tot.a === 0 ? [chip("nenhuma mudança", "suave")] : chips(tot.i, tot.r, tot.a)),
+    ...(semMudanca
+      ? [chip("nenhuma mudança", "suave")]
+      : fontes.map((f) =>
+          chip(`${nomeCurto(f.nome)}: +${formatarNumero(f.atual!.incluidos)} −${formatarNumero(f.atual!.removidos)} ~${formatarNumero(f.atual!.alterados)}`, ""),
+        )),
   );
   const corpo = el("div", { classe: "faixa-mud-corpo" });
   const det = el("details", { classe: "faixa-mud" }, resumo, corpo) as HTMLDetailsElement;

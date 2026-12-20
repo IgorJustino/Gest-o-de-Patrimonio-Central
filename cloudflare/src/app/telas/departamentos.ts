@@ -1,5 +1,6 @@
 // Portal por departamento: o início escolhe CGPH ou CPAT, e cada departamento tem a sua página
 // de cards com os trabalhos do setor. Novos departamentos entram como mais uma entrada aqui.
+import { contarBens } from "../../nucleo/consulta.js";
 import { cabecalhoPagina, el, formatarNumero } from "../dom.js";
 import { lerLocal } from "../armazem-local.js";
 import type { ContextoApp } from "./comum.js";
@@ -34,8 +35,9 @@ function cartao(c: Cartao): HTMLElement {
 
 function resumoPlanilhas(ctx: ContextoApp): HTMLElement {
   const fontes = ctx.estado?.fontes ?? [];
-  const itens = fontes.reduce((s, f) => s + (f.atual?.linhas ?? 0), 0);
-  return el("p", { classe: "postos-cartao-meta", texto: `${fontes.length} ${fontes.length === 1 ? "planilha acompanhada" : "planilhas acompanhadas"} · ${formatarNumero(itens)} itens` });
+  // A planilha da CGPH é parte da CPAT: o bem que está nas duas conta uma vez.
+  const itens = contarBens(ctx.retratos.indice);
+  return el("p", { classe: "postos-cartao-meta", texto: `${fontes.length} ${fontes.length === 1 ? "planilha acompanhada" : "planilhas acompanhadas"} · ${formatarNumero(itens)} bens` });
 }
 
 function resumoPostos(): HTMLElement {

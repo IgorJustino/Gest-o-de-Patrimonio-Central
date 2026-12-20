@@ -1,4 +1,4 @@
-import { buscar, valoresDistintos, type CampoFiltro } from "../../nucleo/consulta.js";
+import { buscar, contarBens, valoresDistintos, type CampoFiltro } from "../../nucleo/consulta.js";
 import {
   cabecalhoPagina,
   caixaAviso,
@@ -22,13 +22,14 @@ export function renderizarBuscar(
   ctx: ContextoApp,
   textoInicial?: string,
 ): void {
-  const totalGeral = ctx.estado.fontes.reduce((acc, f) => acc + (f.atual?.linhas ?? 0), 0);
+  // O mesmo bem pode estar em mais de uma planilha (a da CGPH é parte da CPAT): conta uma vez.
+  const totalGeral = contarBens(ctx.retratos.indice);
 
   container.appendChild(
     cabecalhoPagina("Buscar patrimônio", {
       subtitulo:
         ctx.estado.fontes.length > 0
-          ? `${formatarNumero(totalGeral)} itens em ${ctx.estado.fontes.length} ${ctx.estado.fontes.length === 1 ? "planilha" : "planilhas"} · desconsidera acentos, usa aspas para busca exata`
+          ? `${formatarNumero(totalGeral)} bens em ${ctx.estado.fontes.length} ${ctx.estado.fontes.length === 1 ? "planilha" : "planilhas"} (o bem que está em mais de uma conta uma vez) · desconsidera acentos, usa aspas para busca exata`
           : "Pesquisa unificada em todas as colunas das planilhas coletadas",
     }),
   );
@@ -200,9 +201,9 @@ export function renderizarBuscar(
       await exportarXlsx(
         "busca.xlsx",
         ["Patrimônio", "Planilha", "Descrição", "Localização", "Unidade", "Situação"],
-        todos.itens.map(({ fonte, item }) => [
+        todos.itens.map(({ fonte, item, tambemEm }) => [
           item.patrimonio,
-          ctx.nomesFontes.get(fonte) ?? fonte,
+          [fonte, ...(tambemEm ?? [])].map((f) => ctx.nomesFontes.get(f) ?? f).join(" · "),
           item.campos.descricao ?? "",
           item.campos.localizacao ?? "",
           item.campos.unidade ?? "",
@@ -253,7 +254,7 @@ export function renderizarBuscar(
         ),
       );
     } else {
-      for (const { fonte, item } of resultado.itens) {
+      for (const { fonte, item, tambemEm } of resultado.itens) {
         const href = linkPatrimonio(item.busca);
         const link = el("a", {
           classe: "mono",
@@ -269,10 +270,13 @@ export function renderizarBuscar(
               el(
                 "td",
                 {},
-                el("span", {
-                  classe: "etiqueta-fonte",
-                  texto: ctx.nomesFontes.get(fonte) ?? fonte,
-                }),
+                ...[fonte, ...(tambemEm ?? [])].map((f) =>
+                  el("span", {
+                    classe: "etiqueta-fonte",
+                    texto: ctx.nomesFontes.get(f) ?? f,
+                    attrs: f === fonte && tambemEm ? { title: "Os dados mostrados são desta planilha" } : {},
+                  }),
+                ),
               ),
               el("td", { classe: "cel-desc", texto: item.campos.descricao ?? "" }),
               el("td", { texto: item.campos.localizacao ?? "" }),

@@ -27,12 +27,19 @@ export interface IndiceConsulta {
 export interface ItemComFonte {
   fonte: string;
   item: Item;
+  /** Outras planilhas em que o mesmo bem aparece (busca em todas: o bem conta uma vez só). */
+  tambemEm?: string[];
 }
 
 export type CampoFiltro = "localizacao" | "unidade" | "situacao";
 
 export interface OpcoesBusca {
   fonte?: string;
+  /**
+   * Em todas as planilhas, junta o mesmo patrimônio de planilhas diferentes numa linha só
+   * (a lista da CGPH é parte da CPAT: somar contaria o bem duas vezes). Padrão: true.
+   */
+  unir?: boolean;
   /**
    * Filtros por campo, sem distinção de acentos. Localização e unidade: o campo contém todos
    * os termos. Situação: valor igual.
@@ -174,6 +181,9 @@ export function buscar(
     }
   }
 
+  const unidos = !opcoes.fonte && opcoes.unir !== false ? unirPorBem(indice, filtrados) : null;
+  if (unidos) filtrados = unidos.entradas;
+
   filtrados.sort((a, b) => {
     if (numero !== null) {
       const exatoA = a.item.busca === numero ? 0 : 1;
@@ -199,9 +209,64 @@ export function buscar(
 
   const itens = filtrados
     .slice(inicio, inicio + porPagina)
-    .map((e) => ({ fonte: e.fonte, item: e.item }));
+    .map((e) => {
+      const outras = unidos?.outras.get(e);
+      return outras ? { fonte: e.fonte, item: e.item, tambemEm: outras } : { fonte: e.fonte, item: e.item };
+    });
 
   return { itens, total, pagina, porPagina, totalPaginas };
+}
+
+/** Ordem de preferência das planilhas: a maior primeiro (o inventário geral fica com a linha do bem). */
+function ordemFontes(indice: IndiceConsulta): Map<string, number> {
+  const fontes = [...indice.porFonte.entries()].sort((a, b) => b[1].length - a[1].length || compararTexto(a[0], b[0]));
+  return new Map(fontes.map(([f], i) => [f, i]));
+}
+
+/**
+ * Junta as entradas do mesmo bem em planilhas diferentes: mesmo patrimônio normalizado (e, se ele
+ * se repete dentro de uma planilha, a mesma ocorrência). Fica a entrada da planilha preferida.
+ */
+function unirPorBem(
+  indice: IndiceConsulta,
+  entradas: EntradaIndice[],
+): { entradas: EntradaIndice[]; outras: Map<EntradaIndice, string[]> } {
+  const ordem = ordemFontes(indice);
+  const grupos = new Map<string, EntradaIndice[]>();
+  const vez = new Map<string, number>();
+  const saida: EntradaIndice[] = [];
+  for (const e of entradas) {
+    if (!e.item.busca) {
+      saida.push(e);
+      continue;
+    }
+    const k = `${e.fonte}\u0000${e.item.busca}`;
+    const n = (vez.get(k) ?? 0) + 1;
+    vez.set(k, n);
+    const chave = `${e.item.busca}#${n}`;
+    const g = grupos.get(chave);
+    if (g) g.push(e);
+    else grupos.set(chave, [e]);
+  }
+  const outras = new Map<EntradaIndice, string[]>();
+  for (const g of grupos.values()) {
+    g.sort((a, b) => (ordem.get(a.fonte) ?? 99) - (ordem.get(b.fonte) ?? 99));
+    const [principal, ...resto] = g;
+    saida.push(principal!);
+    if (resto.length) outras.set(principal!, resto.map((e) => e.fonte));
+  }
+  return { entradas: saida, outras };
+}
+
+/** Quantos bens há nas planilhas, contando uma vez o que aparece em mais de uma. */
+const bensPorIndice = new WeakMap<IndiceConsulta, number>();
+export function contarBens(indice: IndiceConsulta): number {
+  let n = bensPorIndice.get(indice);
+  if (n === undefined) {
+    n = unirPorBem(indice, indice.entradas).entradas.length;
+    bensPorIndice.set(indice, n);
+  }
+  return n;
 }
 
 function prepararFiltroCampos(

@@ -1,3 +1,4 @@
+import { contarBens } from "../nucleo/consulta.js";
 import { podeAlterar, type Estado } from "../tipos.js";
 import { obterEstado, sair } from "./api.js";
 import { caixaErro, formatarNumero, limparElemento } from "./dom.js";
@@ -96,14 +97,15 @@ function atualizarResumoSidebar(estado: Estado | null): void {
     return;
   }
   const totalFontes = estado.fontes.length;
-  const totalItens = estado.fontes.reduce((acc, f) => acc + (f.atual?.linhas ?? 0), 0);
-  resumoSidebar.textContent = `${totalFontes} ${totalFontes === 1 ? "planilha" : "planilhas"} · ${formatarNumero(totalItens)} itens`;
+  // O bem que está em mais de uma planilha (a da CGPH é parte da CPAT) conta uma vez.
+  const totalItens = contarBens(retratos.indice);
+  resumoSidebar.textContent = `${totalFontes} ${totalFontes === 1 ? "planilha" : "planilhas"} · ${formatarNumero(totalItens)} bens`;
 }
 
 function atualizarNavegacao(tela: NomeTela): void {
   let ativa = tela;
   if (tela === "patrimonio") ativa = "buscar";
-  if (tela === "postos-painel" || tela === "postos-versoes") ativa = "postos";
+  if (tela === "postos-painel" || tela === "postos-versoes" || tela === "postos-mudancas") ativa = "postos";
   if (tela === "bem") ativa = "cadastro";
   if (tela === "postos-fotos" || tela === "postos-consolidar" || tela === "postos-acervo") ativa = "postos";
   for (const link of navegacao.querySelectorAll("a[data-rota]")) {

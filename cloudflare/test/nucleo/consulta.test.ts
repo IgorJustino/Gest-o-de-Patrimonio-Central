@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ausentes,
   buscar,
+  contarBens,
   criarIndice,
   divergencias,
   porPatrimonio,
@@ -88,7 +89,12 @@ describe("consulta", () => {
   it("busca sem acento, termos E, aspas e número com zeros à esquerda", () => {
     const indice = criarIndice(retratosBase);
 
-    expect(buscar(indice, "armario").itens.map((r) => [r.fonte, r.item.patrimonio])).toEqual([
+    // 0012345 (a) e 12345.0 (b) são o mesmo bem: em todas as planilhas, uma linha só.
+    expect(buscar(indice, "armario").itens.map((r) => [r.fonte, r.item.patrimonio, r.tambemEm ?? []])).toEqual([
+      ["a", "40", []],
+      ["a", "0012345", ["b"]],
+    ]);
+    expect(buscar(indice, "armario", { unir: false }).itens.map((r) => [r.fonte, r.item.patrimonio])).toEqual([
       ["a", "40"],
       ["a", "0012345"],
       ["b", "12345.0"],
@@ -106,9 +112,8 @@ describe("consulta", () => {
     expect(buscar(indice, "", { campos: { situacao: "" , localizacao: " " } }).total)
       .toBe(buscar(indice, "").total);
 
-    expect(buscar(indice, "12345").itens.map((r) => [r.fonte, r.item.patrimonio])).toEqual([
-      ["a", "0012345"],
-      ["b", "12345.0"],
+    expect(buscar(indice, "12345").itens.map((r) => [r.fonte, r.item.patrimonio, r.tambemEm])).toEqual([
+      ["a", "0012345", ["b"]],
     ]);
 
     const filtrado = buscar(indice, "armario", { fonte: "b" });
@@ -196,5 +201,19 @@ describe("consulta", () => {
     expect(resultado.total).toBe(1);
     expect(resultado.itens[0]?.item.patrimonio).toBe("099999");
     expect(duracaoMs).toBeLessThan(200);
+  });
+});
+
+describe("mesmo bem em duas planilhas", () => {
+  it("conta uma vez e mostra as duas planilhas", () => {
+    const indice = criarIndice([
+      retrato("cpat", [item("1", "Tela", ""), item("2", "Mesa", ""), item("3", "Vaso", "")]),
+      retrato("ahar", [item("1", "Tela", ""), item("9", "Gravura", "")]),
+    ]);
+    expect(contarBens(indice)).toBe(4);
+    const r = buscar(indice, "");
+    expect(r.total).toBe(4);
+    expect(r.itens.find((i) => i.item.patrimonio === "1")).toMatchObject({ fonte: "cpat", tambemEm: ["ahar"] });
+    expect(buscar(indice, "", { fonte: "ahar" }).total).toBe(2);
   });
 });

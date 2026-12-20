@@ -2,7 +2,7 @@
 // favoritos do SharePoint e o que fica guardado no navegador (só resumos, nunca planilhas).
 import type { ResumoConsolidacao } from "../../nucleo/consolidacao.js";
 import type { ResultadoFotos } from "../../nucleo/fotos-ahar.js";
-import type { ListaAcervo } from "../../nucleo/lista-acervo.js";
+import { contarBaixados, type ListaAcervo, type SituacaoItens } from "../../nucleo/lista-acervo.js";
 import { el } from "../dom.js";
 
 export type AbaPostos = "visao" | "painel" | "acervo" | "fotos" | "consolidar" | "versoes";
@@ -33,6 +33,37 @@ export interface ListaSalva {
   soAtivos: boolean;
   soAcervo: boolean;
   lista: ListaAcervo;
+}
+
+const CHAVE_SITUACAO = "central-postos-situacao-itens-v1";
+
+/** Ativos, baixados ou todos: a escolha vale para o Painel e a Lista do acervo. */
+export function situacaoItens(): SituacaoItens {
+  const s = lerSalvo<SituacaoItens>(CHAVE_SITUACAO);
+  return s === "baixados" || s === "todos" ? s : "ativos";
+}
+
+/** Seletor Ativos / Baixados / Todos; só aparece quando a lista tem bens baixados. */
+export function seletorSituacao(lista: ListaAcervo, aoMudar: () => void): HTMLElement | null {
+  const baixados = contarBaixados(lista);
+  if (baixados === 0) return null;
+  const atual = situacaoItens();
+  const grupo = el("div", { classe: "cmp-segmentado", attrs: { role: "group", "aria-label": "Situação dos bens" } });
+  const opcoes: Array<[SituacaoItens, string]> = [
+    ["ativos", `Ativos (${(lista.itens.length - baixados).toLocaleString("pt-BR")})`],
+    ["baixados", `Baixados (${baixados.toLocaleString("pt-BR")})`],
+    ["todos", `Todos (${lista.itens.length.toLocaleString("pt-BR")})`],
+  ];
+  for (const [s, rotulo] of opcoes) {
+    const b = el("button", { classe: `cmp-seg-btn${s === atual ? " ativo" : ""}`, texto: rotulo, attrs: { type: "button", "aria-pressed": String(s === atual) } });
+    b.addEventListener("click", () => {
+      if (s === atual) return;
+      gravar(CHAVE_SITUACAO, s);
+      aoMudar();
+    });
+    grupo.appendChild(b);
+  }
+  return grupo;
 }
 
 export function lerSalvo<T>(chave: string): T | null {

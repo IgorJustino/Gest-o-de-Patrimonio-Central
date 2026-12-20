@@ -372,11 +372,14 @@ export function renderizarConsolidar(container: HTMLElement, _ctx: ContextoApp):
         `Tabela "${t.nome}"`,
         `${formatarNumero(t.linhas)} linhas · ${t.colunas} colunas · ${t.abas} abas`,
       ]),
-      ["Planilhas idênticas a outra (não repetidas)", formatarNumero(r.repetidos)],
+      ["Planilhas repetidas (cópias ou versões antigas, contadas uma vez)", formatarNumero(r.repetidos)],
       ["Planilhas com erro de leitura", formatarNumero(r.erros)],
       ...(opcoes.soAtivos ? [["Bens baixados (deixados de fora)", formatarNumero(r.baixadas)] as [string, string]] : []),
       ...(opcoes.contas.length > 0
         ? [["Bens de outras contas (deixados de fora)", formatarNumero(r.outrasContas)] as [string, string]]
+        : []),
+      ...(r.contaPeloGrupo
+        ? [["Incluídos pelo Grupo antigo 44 (Conta SIAFI com #N/A: revisar)", formatarNumero(r.contaPeloGrupo)] as [string, string]]
         : []),
       ["Patrimônios repetidos com dados diferentes", formatarNumero(r.conflitantes)],
     ];

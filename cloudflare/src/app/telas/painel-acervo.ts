@@ -6,7 +6,8 @@ import { lerLocal } from "../armazem-local.js";
 import { cabecalhoPagina, el, formatarNumero, limparElemento } from "../dom.js";
 import { linkAcervo } from "../rotas.js";
 import type { ContextoApp } from "./comum.js";
-import { CHAVE_LISTA, abasPostos, avisoLocal, dataHora, type ListaSalva } from "./postos-comum.js";
+import { CHAVE_LISTA, abasPostos, avisoLocal, dataHora, seletorSituacao, situacaoItens, type ListaSalva } from "./postos-comum.js";
+import { filtrarPorSituacao } from "../../nucleo/lista-acervo.js";
 import { botaoSalvarAcervo } from "./versoes.js";
 
 export const CAMPOS_BUSCA: Array<[string, string]> = [
@@ -41,7 +42,9 @@ export async function renderizarPainelAcervo(container: HTMLElement, ctx: Contex
     );
     return;
   }
-  const lista = salvo.lista;
+  const lista = filtrarPorSituacao(salvo.lista, situacaoItens());
+  const situacao = seletorSituacao(salvo.lista, () => ctx.irPara(location.hash));
+  const rotuloSituacao = situacao ? { ativos: "ativos", baixados: "baixados", todos: "ativos e baixados" }[situacaoItens()] : "";
   const postos = lista.postos.map((p) => ({ ...p, info: infoPosto(p.nome) }));
   const com = postos.filter((p) => p.itens > 0).sort((a, b) => b.itens - a.itens);
   const sem = postos.filter((p) => p.itens === 0);
@@ -153,12 +156,13 @@ export async function renderizarPainelAcervo(container: HTMLElement, ctx: Contex
         "div",
         { classe: "fotos-meta-barra" },
         el("p", { classe: "suave" }, "Consolidação de ", el("strong", { texto: dataHora(salvo.geradoEm) }), ` · ${salvo.arquivo} · ${salvo.soAtivos ? "só bens ativos" : "ativos e baixados"}`),
+        situacao ?? "",
         el("span", { classe: "acoes" }, botaoSalvarAcervo(salvo), el("a", { classe: "botao secundario compacto", texto: "Ver versões salvas", attrs: { href: "#/postos/versoes" } })),
       ),
       el(
         "div",
         { classe: "fotos-kpis" },
-        kpi("Itens de acervo", totalItens, `${lista.itensOmitidos ? "lista grande demais para pesquisar" : "pesquisáveis na Lista do acervo"}`),
+        kpi(rotuloSituacao ? `Itens de acervo ${rotuloSituacao}` : "Itens de acervo", totalItens, `${lista.itensOmitidos ? "lista grande demais para pesquisar" : "pesquisáveis na Lista do acervo"}`),
         kpi("Postos com acervo", com.length, `de ${formatarNumero(postos.length)} postos`),
         kpi("Postos sem acervo", sem.length, `${ativosSem.length} ativos · ${inativosSem.length} inativos ou extintos`),
         kpi("Países", [...paises.values()].filter((r) => r.pais !== "(não identificado)").length, `${listaPaises.filter((r) => r.itens > 0).length} com acervo`),

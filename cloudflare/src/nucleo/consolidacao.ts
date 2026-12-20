@@ -55,6 +55,9 @@ export interface OpcoesConsolidacao {
 /** Conta SIAFI das obras de arte e peças de exposição: o acervo (AHAR, antigo grupo 44). */
 export const CONTA_ACERVO = "123110406";
 
+/** Grupo antigo equivalente a cada conta: usado quando a Conta SIAFI vem com erro (#N/A) ou vazia. */
+export const GRUPO_ANTIGO_DA_CONTA: Record<string, string> = { [CONTA_ACERVO]: "44" };
+
 export const OPCOES_CONSOLIDACAO_PADRAO: OpcoesConsolidacao = {
   abasPreferidas: ["Inventário", "Registro Imóveis"],
   soAtivos: true,
@@ -79,6 +82,10 @@ export interface AbaLida {
   baixadas?: number;
   /** Linhas de outras contas já retiradas por `reduzirArquivo` (opção `contas`). */
   outrasContas?: number;
+  /** Linhas mantidas pelo Grupo antigo porque a Conta SIAFI veio vazia ou com erro (#N/A). */
+  contaPeloGrupo?: number;
+  /** Linhas (número na planilha) que entraram pelo Grupo antigo: a redução pode rodar duas vezes. */
+  peloGrupoLinhas?: number[];
   /** Número da linha na planilha original de cada linha (quando alguma foi retirada). */
   origem?: number[];
   /** Colunas de cálculo já retiradas por `reduzirArquivo`. */
@@ -135,6 +142,8 @@ export interface AbaConferida {
   baixadas: number;
   /** Bens de outras contas SIAFI, deixados de fora por opção. */
   outrasContas: number;
+  /** Incluídas pelo Grupo antigo (Conta SIAFI com #N/A ou vazia): revisar no arquivo. */
+  contaPeloGrupo: number;
   /** Colunas de cálculo descartadas por opção. */
   colunasCortadas: number;
   /** Colunas do modelo da tabela que não existem nesta aba. */
@@ -254,6 +263,20 @@ function chavesCabecalho(cabecalho: unknown[]): Array<{ indice: number; chave: s
   return saida;
 }
 
+/** Hash de 53 bits (cyrb53): só para comparar conteúdo sem guardar textos grandes. */
+function hash53(texto: string): number {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < texto.length; i++) {
+    const ch = texto.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return 4294967296 * (2097151 & h2) + (h1 >>> 0);
+}
+
 function letraDe(indice: number): string {
   let s = "";
   for (let i = indice + 1; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + ((i - 1) % 26)) + s;
@@ -287,11 +310,14 @@ export function reduzirAba(aba: AbaLida, o: OpcoesConsolidacao): AbaLida {
     }
   }
   let outrasContas = aba.outrasContas ?? 0;
+  const peloGrupoLinhas = new Set(aba.peloGrupoLinhas ?? []);
   const colunas = chavesCabecalho(linhas[cab] ?? []);
   const iBaixa = o.soAtivos ? colunas.find((c) => c.chave === "data de baixa")?.indice : undefined;
   const iSituacao = o.soAtivos ? colunas.find((c) => c.chave === "situacao")?.indice : undefined;
   const contas = new Set(o.contas.map((c) => c.replace(/\D/g, "")).filter((c) => c));
   const iConta = colunas.find((c) => c.chave === "conta siafi")?.indice ?? colunas.find((c) => /^conta\b/.test(c.chave))?.indice;
+  const iGrupo = colunas.find((c) => c.chave === "grupo antigo")?.indice ?? colunas.find((c) => /^grupo\b/.test(c.chave))?.indice;
+  const gruposAceitos = new Set([...contas].map((c) => GRUPO_ANTIGO_DA_CONTA[c]).filter((g): g is string => !!g));
   if (iBaixa !== undefined || iSituacao !== undefined || contas.size > 0) {
     const mantidas = linhas.slice(0, cab + 1);
     const numeros = linhas.slice(0, cab + 1).map((_, i) => aba.origem?.[i] ?? i + 1);
@@ -301,20 +327,33 @@ export function reduzirAba(aba: AbaLida, o: OpcoesConsolidacao): AbaLida {
       const situacaoBaixado = iSituacao !== undefined && /^baixad/.test(semAcento(textoDe(l[iSituacao])));
       // Linha vazia fica, para ser contada como vazia; as outras precisam ser da conta pedida.
       const vazia = l.every((c) => textoDe(c) === "");
-      const foraDaConta =
-        contas.size > 0 && !vazia && (iConta === undefined || !contas.has(textoDe(l[iConta]).replace(/\D/g, "")));
+      const conta = iConta === undefined ? "" : textoDe(l[iConta]).replace(/\D/g, "");
+      // Conta vazia ou com erro (#N/A chega vazio), nunca texto qualquer; e o grupo exato.
+      const peloGrupo =
+        contas.size > 0 &&
+        !vazia &&
+        iConta !== undefined &&
+        textoDe(l[iConta]).trim() === "" &&
+        iGrupo !== undefined &&
+        gruposAceitos.has(textoDe(l[iGrupo]).replace(/\s/g, ""));
+      const foraDaConta = contas.size > 0 && !vazia && !contas.has(conta) && !peloGrupo;
       if (comData || situacaoBaixado) baixadas++;
       else if (foraDaConta) outrasContas++;
       else {
+        if (peloGrupo) peloGrupoLinhas.add(aba.origem?.[i] ?? i + 1);
         mantidas.push(l);
         numeros.push(aba.origem?.[i] ?? i + 1);
       }
     }
     if (mantidas.length !== linhas.length) {
-      return { ...aba, linhas: mantidas, origem: numeros, baixadas, outrasContas, colunasCortadas };
+      return { ...aba, linhas: mantidas, origem: numeros, baixadas, outrasContas, ...grupo(peloGrupoLinhas), colunasCortadas };
     }
   }
-  return { ...aba, linhas, baixadas, outrasContas, colunasCortadas };
+  return { ...aba, linhas, baixadas, outrasContas, ...grupo(peloGrupoLinhas), colunasCortadas };
+}
+
+function grupo(linhas: Set<number>): Pick<AbaLida, "contaPeloGrupo" | "peloGrupoLinhas"> {
+  return { contaPeloGrupo: linhas.size, peloGrupoLinhas: [...linhas] };
 }
 
 /** Escolhe as abas e reduz cada uma; usada logo depois da leitura, para poupar memória. */
@@ -432,6 +471,7 @@ export function consolidar(
         totais: 0,
         baixadas,
         outrasContas,
+        contaPeloGrupo: aba.contaPeloGrupo ?? 0,
         colunasCortadas: aba.colunasCortadas ?? 0,
         ausentes: [],
         motivo: null,
@@ -466,6 +506,83 @@ export function consolidar(
         campos: camposAcima(aba.linhas, cabecalho, opcoes.camposAcima),
       });
       abasConferidas.push(conferida);
+    }
+  }
+
+  // Cópias com outro nome ("- Copiar", subpasta) e mesmo conteúdo: no mesmo posto, arquivos com
+  // exatamente as mesmas linhas contam uma vez só. Fica o que não parece cópia e tem o caminho mais curto.
+  {
+    const porArquivo = new Map<string, number[]>();
+    for (const p of preparadas) {
+      const hashes = porArquivo.get(p.arquivo) ?? [];
+      for (let i = p.cabecalho + 1; i < p.aba.linhas.length; i++) {
+        const bruta = p.aba.linhas[i] ?? [];
+        const partes = p.colunas.map((c) => `${c.chave}=${semAcento(textoDe(bruta[c.indice]))}`).filter((t) => !t.endsWith("="));
+        if (partes.length) hashes.push(hash53(`${semAcento(p.aba.nome)}\u0001${partes.sort().join("\u0001")}`));
+      }
+      porArquivo.set(p.arquivo, hashes);
+    }
+    const descartados = new Map<string, { fica: string; motivo: string }>();
+    // 1) Versão antiga guardada noutra pasta do mesmo posto (ex.: "Imóveis/IMÓVEL 3/Patrim_x_chancelaria.xlsx"):
+    // planilhas de inventário com o mesmo nome contam uma vez; fica a modificada por último. Sem a data
+    // de todas (pasta enviada sem o manifesto), não dá para saber qual é a nova: ficam todas.
+    const abaInventario = semAcento(opcoes.abasPreferidas[0] ?? "");
+    const modificadoDe = new Map(arquivos.map((a) => [a.caminho, a.modificado ?? ""]));
+    const temInventario = new Set(preparadas.filter((p) => semAcento(p.aba.nome) === abaInventario).map((p) => p.arquivo));
+    const porNome = new Map<string, string[]>();
+    for (const arquivo of porArquivo.keys()) {
+      if (!temInventario.has(arquivo)) continue;
+      const nome = semAcento(
+        (arquivo.split("/").pop() ?? "")
+          .replace(/\.[^.]+$/, "")
+          .replace(/\(\s*\d+\s*\)/g, " ")
+          .replace(/[-_\s]*\b(copiar|c[oó]pia|copy)\b/gi, " "),
+      )
+        .replace(/[\s_\-]+/g, " ")
+        .trim();
+      const chave = `${postos.get(arquivo) ?? ""}\u0000${nome}`;
+      porNome.set(chave, [...(porNome.get(chave) ?? []), arquivo]);
+    }
+    for (const lista of porNome.values()) {
+      if (lista.length < 2 || lista.some((a) => !modificadoDe.get(a))) continue;
+      const [fica, ...saem] = [...lista].sort(
+        (x, y) =>
+          modificadoDe.get(y)!.localeCompare(modificadoDe.get(x)!) ||
+          pareceCopia(x) - pareceCopia(y) ||
+          x.split("/").length - y.split("/").length ||
+          (x < y ? -1 : x > y ? 1 : 0),
+      );
+      for (const s of saem) {
+        descartados.set(s, {
+          fica: fica!,
+          motivo: `Versão de ${modificadoDe.get(s)!.slice(0, 10)}; a mais recente é ${fica} (${modificadoDe.get(fica!)!.slice(0, 10)}): não incluída.`,
+        });
+      }
+    }
+    // 2) Cópias com outro nome e o mesmo conteúdo ("- Copiar", subpasta): contam uma vez.
+    const grupos = new Map<string, string[]>();
+    for (const [arquivo, hashes] of porArquivo) {
+      if (hashes.length === 0 || descartados.has(arquivo)) continue;
+      const assinatura = `${postos.get(arquivo) ?? ""}\u0000${hashes.length}\u0000${hash53(hashes.sort((a, b) => a - b).join(","))}`;
+      grupos.set(assinatura, [...(grupos.get(assinatura) ?? []), arquivo]);
+    }
+    for (const lista of grupos.values()) {
+      if (lista.length < 2) continue;
+      const [fica, ...saem] = [...lista].sort(
+        (x, y) => pareceCopia(x) - pareceCopia(y) || x.length - y.length || (x < y ? -1 : x > y ? 1 : 0),
+      );
+      for (const s of saem) descartados.set(s, { fica: fica!, motivo: `Mesmas linhas de ${fica}: não incluído.` });
+    }
+    if (descartados.size > 0) {
+      for (let i = preparadas.length - 1; i >= 0; i--) if (descartados.has(preparadas[i]!.arquivo)) preparadas.splice(i, 1);
+      for (let i = abasConferidas.length - 1; i >= 0; i--) if (descartados.has(abasConferidas[i]!.arquivo)) abasConferidas.splice(i, 1);
+      for (const a of arquivosConferidos) {
+        const d = descartados.get(a.caminho);
+        if (d) {
+          a.situacao = "repetido";
+          a.detalhe = d.motivo;
+        }
+      }
     }
   }
 
@@ -675,6 +792,8 @@ export interface ResumoConsolidacao {
   postos: number;
   baixadas: number;
   outrasContas: number;
+  /** Linhas incluídas pelo Grupo antigo porque a Conta SIAFI veio com #N/A ou vazia. */
+  contaPeloGrupo: number;
   abasNaoUsadas: number;
   tabelas: Array<{ nome: string; linhas: number; colunas: number; abas: number }>;
   conflitantes: number;
@@ -692,6 +811,7 @@ export function resumirConsolidacao(r: ResultadoConsolidacao): ResumoConsolidaca
     postos: new Set(r.arquivos.map((a) => a.posto)).size,
     baixadas: r.abas.reduce((s, a) => s + a.baixadas, 0),
     outrasContas: r.abas.reduce((s, a) => s + a.outrasContas, 0),
+    contaPeloGrupo: r.abas.reduce((s, a) => s + (a.contaPeloGrupo ?? 0), 0),
     abasNaoUsadas: r.arquivos.reduce((s, a) => s + a.abasNaoUsadas.length, 0),
     tabelas: r.tabelas.map((t) => ({ nome: t.nome, linhas: t.linhas.length, colunas: t.colunas.length, abas: t.abas })),
     conflitantes: r.repeticoes.filter((x) => x.tipo === "conflitante").length,

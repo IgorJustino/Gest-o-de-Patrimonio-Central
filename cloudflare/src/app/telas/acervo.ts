@@ -7,6 +7,7 @@ import { gerarXlsxAbas } from "../../nucleo/exportacao.js";
 import { ROTULO_SITUACAO_FOTOS, type PostoFotos } from "../../nucleo/fotos-ahar.js";
 import {
   chavePosto,
+  filtrarPorSituacao,
   textoBuscaItem,
   type ItemLista,
   type ListaAcervo,
@@ -32,6 +33,8 @@ import {
   diasDesde,
   gravar,
   lerSalvo,
+  seletorSituacao,
+  situacaoItens,
   type FotosSalvas,
   type ListaSalva,
 } from "./postos-comum.js";
@@ -132,7 +135,10 @@ export async function renderizarAcervo(container: HTMLElement, ctx: ContextoApp,
 }
 
 function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: FiltroAcervo, ctx: ContextoApp): void {
-  const lista: ListaAcervo = salvo.lista;
+  const lista: ListaAcervo = filtrarPorSituacao(salvo.lista, situacaoItens());
+  const situacao = seletorSituacao(salvo.lista, () => ctx.irPara(location.hash));
+  const iConta = lista.colunas.findIndex((c) => /^conta/.test(semAcento(c.titulo)));
+  const iGrupo = lista.colunas.findIndex((c) => /^grupo/.test(semAcento(c.titulo)));
   const prefs: PrefsUi = { visao: "postos", filtro: "todos", coluna: "nome", asc: true, ...(lerSalvo<PrefsUi>(CHAVE_UI) ?? {}) };
   let postoEscolhido = inicial.posto ?? "";
   let busca = inicial.q ?? "";
@@ -251,6 +257,7 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: FiltroAce
             el("strong", { texto: dataHora(salvo.geradoEm) }),
             ` · ${salvo.arquivo} · ${salvo.soAtivos ? "só bens ativos" : "ativos e baixados"} · ${salvo.soAcervo ? "só acervo (123110406)" : "todas as contas"}`,
           ),
+          situacao ?? "",
           el("span", { classe: "acoes" }, botaoSalvarAcervo(salvo), el("a", { classe: "botao secundario compacto", texto: "Nova consolidação", attrs: { href: "#/postos/consolidar" } }), apagar),
         ),
         el(
@@ -725,7 +732,11 @@ function desenharLista(corpo: HTMLElement, salvo: ListaSalva, inicial: FiltroAce
           el(
             "tr",
             {},
-            el("td", {}, posto, el("div", { classe: "fotos-sub", texto: [depDe(item), paisDe(arq?.posto ?? ""), `linha ${item.l}`].filter(Boolean).join(" · ") })),
+            el("td", {}, posto, el("div", { classe: "fotos-sub", texto: [depDe(item), paisDe(arq?.posto ?? ""), `linha ${item.l}`].filter(Boolean).join(" · ") }),
+              salvo.soAcervo && iConta >= 0 && iGrupo >= 0 && String(item.v[iConta] ?? "").trim() === "" && String(item.v[iGrupo] ?? "").replace(/\s/g, "") === "44"
+                ? el("div", { classe: "etiqueta-situacao situacao-regular", texto: "Conta SIAFI com #N/A: incluído pelo Grupo 44, revisar", attrs: { title: "A Conta SIAFI está vazia ou com erro na planilha; o item entrou porque o Grupo antigo é 44 (acervo)." } })
+                : "",
+            ),
             ...celulas,
             el(
               "td",
